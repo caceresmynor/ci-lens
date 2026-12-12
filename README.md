@@ -2,13 +2,13 @@
 
 Estudio interactivo *Shift-Left* de pipelines CI/CD seguros por diseño (**Constructor + Auditor estático**) para **GitHub Actions**, **Azure Pipelines YAML** y **Dockerfiles**, desplegado en **Cloudflare Workers** (Static Assets + Hono) con **cero dependencias de red saliente** y política estricta **Zero PII / Zero-Code-Retention**.
 
-> **Estado actual:** Fase 3 (`v0.3.0`) — Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE, Constructor interactivo endurecido con descarga directa, parches `diff` accionables línea por línea para las 22 reglas y exportación segura con 0 dependencias en **SARIF 2.1.0**, **Markdown**, **JSON**, **CSV (anti-CWE-1236)** y **PDF**. La telemetría agregada Zero-PII en Cloudflare D1 y el panel de Pulso comunitario llegan en Fase 4.
+> **Versión actual:** **`v1.0.0`** — Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE, Constructor interactivo endurecido (2 plataformas × 4 stacks × 7 *security gates*), parches `diff` accionables para las 22 reglas, 5 formatos de exportación segura con 0 dependencias (SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF) y telemetría agregada opcional **Zero-PII / Zero-Code-Retention** en **Cloudflare D1** con panel de **Pulso comunitario**.
 
 ---
 
 ## Arquitectura
 
-Todo el análisis estático, la generación de parches `diff`, la construcción de pipelines y la exportación de reportes se ejecutan íntegramente en memoria con TypeScript puro (0 ms de red), sin enviar jamás el YAML o `Dockerfile` del usuario a servidores externos ni almacenarlo en bases de datos o cachés.
+Todo el análisis estático, la generación de parches `diff`, la construcción de pipelines y la exportación de reportes se ejecutan íntegramente en memoria con TypeScript puro (0 ms de red). Opcionalmente, cuando el binding `AUDIT_DB` de Cloudflare D1 está aprovisionado, el cliente envía únicamente métricas numéricas y categorías cerradas (sin código fuente ni PII) para alimentar el panel de **Pulso comunitario**.
 
 ```mermaid
 flowchart TD
@@ -24,24 +24,29 @@ flowchart TD
         UI --> Samples["src/engine/samples.ts\n3 plantillas vulnerables"]
     end
 
-    subgraph Edge["Cloudflare Workers (Static Assets + Hono)"]
+    subgraph Edge["Cloudflare Edge (WAF + Workers Static Assets + Hono)"]
+        WAF["Cloudflare WAF\nRate Limiting sobre /api/telemetry"]
         Assets["Static Assets + public/_headers\nCSP estricta, DENY, nosniff"]
-        Worker["src/worker/index.ts (Hono)\nGET /api/health (v0.3.0)"]
+        Worker["src/worker/index.ts (Hono v1.0.0)\nGET /api/health\nPOST /api/telemetry (Zod .strict(), <=2 KB)\nGET /api/stats"]
         SecMW["securityHeaders middleware"]
+        D1[("Cloudflare D1 opcional\nAUDIT_DB · ci_telemetry\nSolo métricas numéricas y enums cerrados")]
+        WAF --> Assets
+        WAF --> Worker
         Worker --> SecMW
+        Worker -->|"Opcional · degradación limpia"| D1
     end
 
-    UI -->|"GET /api/health (mismo origen)"| Worker
-    User -->|"HTTPS"| Assets
-    Edge -.->|"BLOQUEADO por diseño\n0 llamadas salientes · 0 D1/KV"| External["Internet / Terceros"]
+    UI -->|"Mismo origen (/api/health, /api/stats, /api/telemetry)"| WAF
+    User -->|"HTTPS"| WAF
+    Edge -.->|"BLOQUEADO por diseño\n0 llamadas salientes"| External["Internet / Terceros"]
 ```
 
 ### Stack técnico
 
 - **Frontend:** Vite + React 19 + TypeScript estricto + Tailwind CSS v4 + Lucide React
-- **Edge & Empaquetado:** Cloudflare Workers (Static Assets) + Hono + `@cloudflare/vite-plugin` + Wrangler
+- **Edge & Empaquetado:** Cloudflare Workers (Static Assets) + Hono + `@cloudflare/vite-plugin` + Wrangler + Cloudflare D1 (opcional)
 - **Validación y pruebas:** Zod v4 + Vitest
-- **Política de código:** Cero `any`, cero `@ts-ignore`, cero `@ts-expect-error`, cero `dangerouslySetInnerHTML`, cero librerías externas de exportación
+- **Política de código:** Cero `any`, cero `@ts-ignore`, cero `@ts-expect-error`, cero `dangerouslySetInnerHTML`, cero librerías externas de exportación y cero llamadas HTTP salientes
 
 ---
 
@@ -145,16 +150,58 @@ Todas las reglas se ejecutan línea por línea en tiempo lineal $O(n)$ (libres d
 
 ---
 
-## Threat Model
+## Threat Model (`v1.0.0`)
 
 | Amenaza | Superficie afectada | Impacto potencial | Mitigación implementada |
 | --- | --- | --- | --- |
 | **XSS en preview / export** | Renderizado de código YAML/Dockerfile, extractos `snippet`, parches `diff` y exportaciones | Ejecución de JavaScript arbitrario en el origen de la app | Cero `dangerouslySetInnerHTML` en todo el proyecto; renderizado declarativo de texto en React; CSP estricta (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'`) en `public/_headers` y middleware `/api/*`. |
-| **CSV Formula Injection (`CWE-1236`)** | Exportación `.csv` consumida en Microsoft Excel / LibreOffice Calc / Google Sheets con celdas derivadas de YAML/Dockerfile no confiable | Ejecución de fórmulas o comandos DDE (`=cmd\|' /C calc'!A0`, `+1+1`, `-2+3`, `@SUM(...)`, `\t=1+1`, espacios previos a `=`) al abrir el archivo | `sanitizeCsvCell()` en `src/utils/exporters.ts` inspecciona tanto el primer carácter como el primer carácter no-espacio/no-control en tiempo lineal y prefija comilla simple (`'`) ante cualquier `=`, `+`, `-`, `@`, `\t` o `\r`, combinado con UTF-8 BOM y escapado RFC 4180. |
-| **SARIF / Markdown Injection** | Exportación `.sarif` y `.md` con fragmentos no confiables | Corrupción de alertas Code Scanning o ruptura de tablas/bloques de código Markdown | Serialización SARIF 2.1.0 estricta mediante objetos tipados y `JSON.stringify`; escapado obligatorio de `\|`, `\`, saltos de línea y triple *backtick* en `exportToMarkdown()`. |
+| **CSV Formula Injection (`CWE-1236`)** | Exportación `.csv` consumida en Microsoft Excel / LibreOffice Calc / Google Sheets | Ejecución de fórmulas o comandos DDE (`=cmd\|' /C calc'!A0`, `+1+1`, `-2+3`, `@SUM(...)`, `\t=1+1`, espacios previos a `=`) | `sanitizeCsvCell()` en `src/utils/exporters.ts` inspecciona tanto el primer carácter como el primer carácter no-espacio/no-control en tiempo lineal y prefija comilla simple (`'`) ante cualquier `=`, `+`, `-`, `@`, `\t` o `\r`, junto con UTF-8 BOM y escapado RFC 4180. |
+| **SARIF / Markdown Injection** | Exportación `.sarif` y `.md` con fragmentos no confiables | Corrupción de alertas Code Scanning o ruptura de tablas/bloques de código | Serialización SARIF 2.1.0 estricta mediante objetos tipados y `JSON.stringify`; escapado obligatorio de `\|`, `\`, saltos de línea y triple *backtick* en `exportToMarkdown()`. |
 | **ReDoS en reglas regex sobre YAML malicioso** | Detector de formato y motor de 22 reglas estáticas | Congelamiento del hilo del navegador o agotamiento de CPU en Worker | Corte previo en `inputGuard.ts`; prohibición de regex con cuantificadores anidados o *backtracking* catastrófico; evaluación lineal $O(n)$ con entradas acotadas. |
-| **Abuso por tamaño de payload (DoS)** | Editor del cliente y motor estático | Consumo excesivo de memoria/CPU | Validación Zod estricta en `src/engine/inputGuard.ts`: máximo **64 KB (`65 536` bytes UTF-8)** y **1500 líneas**, rechazo de payloads vacíos, bytes nulos (`\u0000`) y caracteres binarios de control; colapsado visual de snippets > 160 caracteres. |
-| **Filtración o retención de código del usuario (Zero-Code-Retention / Zero PII)** | Red, logs, exportaciones JSON o bindings de Cloudflare | Exposición de secretos internos, topología CI/CD o PII del usuario | Ningún YAML o `Dockerfile` se envía a terceros ni se guarda en disco, `localStorage`, cookies, KV o D1. El export JSON excluye el archivo fuente completo, los secretos literales se redactan en `snippet`, cero llamadas `fetch` salientes y sin bindings de persistencia en Fase 1–3. |
+| **Abuso por tamaño de payload (DoS)** | Editor del cliente y `POST /api/telemetry` | Consumo excesivo de memoria/CPU o saturación de D1 | `inputGuard.ts` impone máximo **64 KB (`65 536` bytes UTF-8)** y **1500 líneas**; `POST /api/telemetry` aplica corte duro a **2048 bytes** antes de parsear JSON; el panel UI colapsa snippets > 160 caracteres. |
+| **Inyección de código o PII en telemetría (`POST /api/telemetry`)** | Endpoint `/api/telemetry` y tabla D1 `ci_telemetry` | Almacenamiento accidental de YAML, Dockerfiles, secretos, nombres de archivo o PII | **Zero-Code-Retention garantizado por diseño:** validación Zod `.strict()` rechaza con `400` cualquier campo no permitido (`yaml`, `code`, `content`, `snippet`, `filename`), `topRuleId` se valida contra el enum cerrado de 22 reglas y SQLite impone `CHECK` constraints equivalentes. Jamás se registran `CF-Connecting-IP`, `User-Agent`, cookies ni cabeceras de autorización. |
+| **Abuso o *flooding* de telemetría D1** | `POST /api/telemetry` | Inflación artificial de métricas o agotamiento de cuota gratuita de escrituras D1 | Deduplicación en memoria por sesión en el cliente + regla recomendada de **Cloudflare WAF Rate Limiting** sobre `POST /api/telemetry` en el borde + degradación silenciosa si D1 no está enlazado o falla. |
+
+---
+
+## Aprovisionamiento en Cloudflare (D1 y WAF)
+
+En local, CI y Cloudflare PR Previews (`"previews": {}`), `ci-lens` funciona 100% sin requerir una base de datos D1. Para activar la telemetría agregada anónima y el panel de **Pulso comunitario** en producción:
+
+### 1. Crear la base de datos D1
+```bash
+npx wrangler d1 create ci-lens-telemetry
+```
+Copia el `database_id` (UUID real) devuelto por Wrangler.
+
+### 2. Aplicar la migración SQL inicial
+```bash
+# Local (opcional para pruebas con wrangler dev)
+npx wrangler d1 migrations apply ci-lens-telemetry --local
+
+# Producción remota
+npx wrangler d1 migrations apply ci-lens-telemetry --remote
+```
+
+### 3. Activar el binding en `wrangler.jsonc`
+Descomenta el bloque `d1_databases` en `wrangler.jsonc` reemplazando `<REPLACE_WITH_REAL_D1_DATABASE_ID>` con el UUID real (mantén `"previews": {}` vacío para aislar PR Previews):
+
+```jsonc
+  "d1_databases": [
+    {
+      "binding": "AUDIT_DB",
+      "database_name": "ci-lens-telemetry",
+      "database_id": "<TU_UUID_REAL_DE_D1>",
+      "migrations_dir": "migrations"
+    }
+  ]
+```
+
+### 4. Configurar Cloudflare WAF Rate Limiting (recomendado)
+En el panel de Cloudflare (**Security → WAF → Rate limiting rules**), crea una regla para proteger las escrituras agregadas en D1:
+- **Expression:** `(http.request.method eq "POST" and http.request.uri.path eq "/api/telemetry")`
+- **Characteristics:** IP (evaluado únicamente en el borde de Cloudflare; el Worker nunca lee ni almacena la IP)
+- **Threshold:** `30` solicitudes por `1 minuto` → Acción: `Block` (`429`) durante `1 minuto`.
 
 ---
 
@@ -163,44 +210,51 @@ Todas las reglas se ejecutan línea por línea en tiempo lineal $O(n)$ (libres d
 ```text
 ci-lens/
 ├── .github/workflows/ci.yml            # CI con permisos mínimos y acciones fijadas por SHA
+├── migrations/
+│   └── 0001_initial_telemetry.sql      # Esquema D1 Zero-PII con CHECK constraints cerrados
 ├── public/
 │   ├── _headers                        # Cabeceras defensivas estrictas para Static Assets
 │   └── favicon.svg
 ├── src/
 │   ├── shared/
-│   │   └── pipelineTypes.ts            # Contratos tipados (targets, stacks, gates, findings, OWASP, reportes)
+│   │   └── pipelineTypes.ts            # Contratos tipados (targets, stacks, gates, 22 reglas, telemetría)
 │   ├── engine/
 │   │   ├── rules/
 │   │   │   ├── ruleHelpers.ts          # Utilidades lineales anti-ReDoS y redacción de secretos
 │   │   │   ├── githubActionsRules.ts   # 8 reglas (GHA-001 a GHA-008)
 │   │   │   ├── azurePipelinesRules.ts  # 7 reglas (AZP-001 a AZP-007)
 │   │   │   └── dockerfileRules.ts      # 7 reglas (DOC-001 a DOC-007)
-│   │   ├── inputGuard.ts               # Guardia Zod (64 KB / 1500 líneas), normalización y detector de formato
+│   │   ├── inputGuard.ts               # Guardia Zod (64 KB / 1500 líneas), normalización y detector
 │   │   ├── scoring.ts                  # Puntaje determinístico 0–100 y calificación A+–F
 │   │   ├── auditor.ts                  # Orquestador estático en memoria
 │   │   ├── patches.ts                  # Generador de parches unified diff para las 22 reglas
 │   │   ├── builder.ts                  # Constructor endurecido (GitHub Actions & Azure Pipelines)
 │   │   ├── samples.ts                  # 3 plantillas vulnerables precargadas
-│   │   └── *.test.ts                   # Suites Vitest (inputGuard, samples, auditor, builder, patches)
+│   │   └── *.test.ts                   # Suites Vitest del motor
 │   ├── utils/
 │   │   ├── exporters.ts                # Exportadores 0-deps (SARIF 2.1.0, MD, JSON, CSV anti-CWE-1236)
 │   │   └── exporters.test.ts
 │   ├── components/
-│   │   ├── ScoreCard.tsx               # Tarjeta de puntaje, OWASP CI/CD y barra de exportación (5 formatos)
+│   │   ├── ScoreCard.tsx               # Puntaje, OWASP CI/CD y barra de exportación (5 formatos)
 │   │   ├── FindingsList.tsx            # Hallazgos filtrables, snippets colapsables y parches diff
-│   │   └── BuilderPanel.tsx            # Constructor interactivo, auditoría en vivo y descarga directa
+│   │   ├── BuilderPanel.tsx            # Constructor interactivo, auditoría en vivo y descarga
+│   │   └── TelemetryCard.tsx           # Panel Pulso comunitario (solo visible si D1 activo y >0 eventos)
 │   ├── worker/
 │   │   ├── middleware/
 │   │   │   └── securityHeaders.ts      # Cabeceras defensivas para /api/*
-│   │   ├── index.ts                    # API Hono mínima (GET /api/health v0.3.0)
+│   │   ├── storage/
+│   │   │   ├── telemetryStore.ts       # Validación Zod .strict() y agregación D1 con degradación limpia
+│   │   │   └── telemetryStore.test.ts
+│   │   ├── env.ts                      # Binding opcional AUDIT_DB?: D1Database
+│   │   ├── index.ts                    # API Hono (/api/health, /api/telemetry, /api/stats)
 │   │   └── index.test.ts
-│   ├── App.tsx                         # Shell móvil-primero (Auditor + Constructor + Print PDF)
+│   ├── App.tsx                         # Shell móvil-primero (Auditor + Constructor + Pulso comunitario)
 │   ├── index.css                       # Tailwind v4 + hoja ejecutiva @media print
 │   └── main.tsx
-├── AGENTS.md                           # Reglas de ingeniería y seguridad Shift-Left
+├── AGENTS.md                           # Reglas de ingeniería y seguridad Shift-Left (v1.0.0)
 ├── vite.config.ts
 ├── vitest.config.ts
-└── wrangler.jsonc                      # Configuración Cloudflare Workers + Static Assets
+└── wrangler.jsonc                      # Configuración Cloudflare Workers + Static Assets + plantilla D1
 ```
 
 ---
@@ -226,9 +280,9 @@ npx wrangler deploy --dry-run
 
 ---
 
-## Hoja de ruta
+## Historial de fases (`v1.0.0`)
 
-- **Fase 1 (`v0.1.0` — completada):** Base del proyecto, contratos tipados, guardia defensiva de entrada (`64 KB` / `1500` líneas), plantillas vulnerables precargadas, `/api/health`, UI base móvil-primero y CI endurecido.
-- **Fase 2 (`v0.2.0` — completada):** Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE con puntuación (`0–100`, `A+`–`F`) y Constructor interactivo en vivo (GitHub Actions + Azure Pipelines × 4 stacks × 7 *security gates*).
-- **Fase 3 (`v0.3.0` — actual):** Parches `diff` accionables línea por línea para las 22 reglas, descarga directa desde el Constructor y exportación segura con 0 dependencias en SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF (`@media print`).
-- **Fase 4:** Telemetría agregada estrictamente anónima Zero-PII en Cloudflare D1 y panel de **Pulso comunitario** (sujetos a gobernanza estricta en `AGENTS.md`).
+- **Fase 1 (`v0.1.0`):** Base del proyecto, contratos tipados, guardia defensiva (`64 KB` / `1500` líneas), 3 plantillas vulnerables, `/api/health`, UI base móvil-primero y CI endurecido.
+- **Fase 2 (`v0.2.0`):** Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE (`0–100`, `A+`–`F`) y Constructor interactivo en vivo autoconsistente (`100/100 A+`).
+- **Fase 3 (`v0.3.0`):** Parches `diff` accionables para las 22 reglas, descarga directa del Constructor y 5 formatos de exportación segura con 0 dependencias (SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF).
+- **Fase 4 (`v1.0.0`):** Telemetría agregada estrictamente anónima Zero-PII / Zero-Code-Retention en Cloudflare D1 (`POST /api/telemetry`, `GET /api/stats`), degradación elegante sin binding y panel de **Pulso comunitario**.

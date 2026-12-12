@@ -9,6 +9,19 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  // Clean preview configuration — no D1, KV, or Turnstile bindings in Phase 1.
+  // Kept intentionally empty so PR Preview deployments never write to
+  // production D1 telemetry or require provisioned database IDs.
   "previews": {}
+
+  // Optional Phase 4 (v1.0.0) Zero-PII / Zero-Code-Retention D1 Telemetry binding.
+  // Provision via `npx wrangler d1 create ci-lens-telemetry`, apply
+  // `migrations/0001_initial_telemetry.sql`, then uncomment and set the real UUID:
+  // "d1_databases": [
+  //   {
+  //     "binding": "AUDIT_DB",
+  //     "database_name": "ci-lens-telemetry",
+  //     "database_id": "<REPLACE_WITH_REAL_D1_DATABASE_ID>",
+  //     "migrations_dir": "migrations"
+  //   }
+  // ]
 }

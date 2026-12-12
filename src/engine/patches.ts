@@ -1,31 +1,11 @@
-import type { Finding } from "../shared/pipelineTypes";
+import {
+  KNOWN_RULE_IDS,
+  type Finding,
+  type KnownRuleId,
+} from "../shared/pipelineTypes";
 
-export const ALL_RULE_IDS = [
-  "GHA-001",
-  "GHA-002",
-  "GHA-003",
-  "GHA-004",
-  "GHA-005",
-  "GHA-006",
-  "GHA-007",
-  "GHA-008",
-  "AZP-001",
-  "AZP-002",
-  "AZP-003",
-  "AZP-004",
-  "AZP-005",
-  "AZP-006",
-  "AZP-007",
-  "DOC-001",
-  "DOC-002",
-  "DOC-003",
-  "DOC-004",
-  "DOC-005",
-  "DOC-006",
-  "DOC-007",
-] as const;
-
-export type KnownRuleId = (typeof ALL_RULE_IDS)[number];
+export const ALL_RULE_IDS = KNOWN_RULE_IDS;
+export type { KnownRuleId };
 
 export type PatchLineKind = "remove" | "add" | "context";
 
