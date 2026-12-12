@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Code2,
+  Database,
   FileCode2,
   Hammer,
   Lock,
@@ -12,10 +13,11 @@ import {
   Trash2,
   WifiOff,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BuilderPanel } from "./components/BuilderPanel";
 import { FindingsList } from "./components/FindingsList";
 import { ScoreCard } from "./components/ScoreCard";
+import { TelemetryCard } from "./components/TelemetryCard";
 import { auditPipeline, type AuditPipelineResult } from "./engine/auditor";
 import { DEFAULT_BUILDER_GATES } from "./engine/builder";
 import {
@@ -28,20 +30,26 @@ import {
 } from "./engine/inputGuard";
 import { VULNERABLE_SAMPLES } from "./engine/samples";
 import {
+  KNOWN_RULE_IDS,
   PIPELINE_TARGETS,
   SERVICE_NAME,
   SERVICE_VERSION,
+  type AuditReport,
   type BuilderPlatform,
   type BuilderStack,
   type HealthResponse,
+  type KnownRuleId,
   type PipelineSample,
   type PipelineTarget,
   type SecurityGateKey,
   type SecurityGates,
+  type TelemetryEventPayload,
+  type TelemetryStatsResponse,
 } from "./shared/pipelineTypes";
 
 type StudioTab = "auditor" | "builder";
 type TargetOverride = "auto" | PipelineTarget;
+type AuditTriggerSource = "manual" | "sample" | "builder";
 
 type HealthState =
   | { readonly kind: "loading" }
@@ -54,19 +62,86 @@ const TARGET_LABELS: Readonly<Record<PipelineTarget, string>> = {
   dockerfile: "Dockerfile",
 };
 
+const KNOWN_RULE_SET = new Set<string>(KNOWN_RULE_IDS);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function isKnownRuleId(value: string): value is KnownRuleId {
+  return KNOWN_RULE_SET.has(value);
+}
+
 function isHealthResponse(value: unknown): value is HealthResponse {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || !isRecord(value.capabilities)) {
     return false;
   }
   return (
     value.status === "ok" &&
     value.service === SERVICE_NAME &&
-    typeof value.version === "string"
+    typeof value.version === "string" &&
+    typeof value.capabilities.telemetry === "boolean"
   );
+}
+
+function isTelemetryStatsResponse(
+  value: unknown,
+): value is TelemetryStatsResponse {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.gradeDistribution) ||
+    !isRecord(value.targetDistribution) ||
+    !Array.isArray(value.topRules)
+  ) {
+    return false;
+  }
+
+  const validTopRules = value.topRules.every(
+    (entry: unknown) =>
+      isRecord(entry) &&
+      typeof entry.ruleId === "string" &&
+      isKnownRuleId(entry.ruleId) &&
+      typeof entry.count === "number",
+  );
+  if (!validTopRules) {
+    return false;
+  }
+
+  return (
+    typeof value.enabled === "boolean" &&
+    typeof value.totalEvents === "number" &&
+    typeof value.totalAudits === "number" &&
+    typeof value.totalBuilds === "number" &&
+    (value.averageAuditScore === null ||
+      typeof value.averageAuditScore === "number") &&
+    typeof value.gradeDistribution["A+"] === "number" &&
+    typeof value.gradeDistribution.A === "number" &&
+    typeof value.gradeDistribution.B === "number" &&
+    typeof value.gradeDistribution.C === "number" &&
+    typeof value.gradeDistribution.D === "number" &&
+    typeof value.gradeDistribution.F === "number" &&
+    typeof value.targetDistribution["github-actions"] === "number" &&
+    typeof value.targetDistribution["azure-pipelines"] === "number" &&
+    typeof value.targetDistribution.dockerfile === "number"
+  );
+}
+
+function extractTopRuleId(report: AuditReport): KnownRuleId | null {
+  const counts = new Map<KnownRuleId, number>();
+  for (const finding of report.findings) {
+    if (isKnownRuleId(finding.ruleId)) {
+      counts.set(finding.ruleId, (counts.get(finding.ruleId) ?? 0) + 1);
+    }
+  }
+  let bestRule: KnownRuleId | null = null;
+  let bestCount = 0;
+  for (const [ruleId, count] of counts.entries()) {
+    if (count > bestCount) {
+      bestRule = ruleId;
+      bestCount = count;
+    }
+  }
+  return bestRule;
 }
 
 function formatBytes(bytes: number): string {
@@ -91,6 +166,11 @@ export function App() {
   const [healthState, setHealthState] = useState<HealthState>({
     kind: "loading",
   });
+  const [telemetryStats, setTelemetryStats] =
+    useState<TelemetryStatsResponse | null>(null);
+
+  // In-memory session deduplication for silent telemetry events (Zero-Code-Retention)
+  const sentTelemetryKeysRef = useRef<Set<string>>(new Set<string>());
 
   // Auditor state (in-memory only — Zero-Code-Retention)
   const [codeInput, setCodeInput] = useState<string>("");
@@ -107,6 +187,25 @@ export function App() {
   const [securityGates, setSecurityGates] = useState<SecurityGates>(
     DEFAULT_BUILDER_GATES,
   );
+
+  const fetchCommunityStats = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const response = await fetch("/api/stats", {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        ...(signal !== undefined ? { signal } : {}),
+      });
+      if (!response.ok) {
+        return;
+      }
+      const payload: unknown = await response.json();
+      if (isTelemetryStatsResponse(payload)) {
+        setTelemetryStats(payload);
+      }
+    } catch {
+      // Telemetry stats failures are silently ignored to preserve offline/local UX.
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -125,6 +224,9 @@ export function App() {
         const payload: unknown = await response.json();
         if (isHealthResponse(payload)) {
           setHealthState({ kind: "online", health: payload });
+          if (payload.capabilities.telemetry) {
+            void fetchCommunityStats(controller.signal);
+          }
           return;
         }
         setHealthState({ kind: "offline" });
@@ -139,7 +241,42 @@ export function App() {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [fetchCommunityStats]);
+
+  const telemetryEnabled =
+    healthState.kind === "online" && healthState.health.capabilities.telemetry;
+
+  const sendTelemetrySilently = useCallback(
+    (payload: TelemetryEventPayload, dedupeKey: string): void => {
+      if (!telemetryEnabled) {
+        return;
+      }
+      const sent = sentTelemetryKeysRef.current;
+      if (sent.has(dedupeKey)) {
+        return;
+      }
+      if (sent.size >= 200) {
+        sent.clear();
+      }
+      sent.add(dedupeKey);
+
+      void (async () => {
+        try {
+          const response = await fetch("/api/telemetry", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (response.status === 201) {
+            void fetchCommunityStats();
+          }
+        } catch {
+          // Non-blocking fire-and-forget: never disrupt local auditing or building.
+        }
+      })();
+    },
+    [telemetryEnabled, fetchCommunityStats],
+  );
 
   const liveMetrics = useMemo(() => {
     const normalized = normalizeNewlines(codeInput);
@@ -157,7 +294,11 @@ export function App() {
       : guardPipelineInput({ content: codeInput, target: targetOverride });
   }, [codeInput, targetOverride]);
 
-  function executeAudit(content: string, override: TargetOverride): void {
+  function executeAudit(
+    content: string,
+    override: TargetOverride,
+    source: AuditTriggerSource,
+  ): void {
     if (content.length === 0) {
       setAuditResult(null);
       return;
@@ -167,6 +308,40 @@ export function App() {
         ? auditPipeline({ content })
         : auditPipeline({ content, target: override });
     setAuditResult(result);
+
+    if (source === "manual" && result.ok) {
+      const report = result.report;
+      const topRuleId = extractTopRuleId(report);
+      const dedupeKey = [
+        "audit",
+        report.target,
+        report.score,
+        report.grade,
+        report.lineCount,
+        report.byteSize,
+        report.summary.critical,
+        report.summary.high,
+        report.summary.medium,
+        report.summary.low,
+        topRuleId ?? "none",
+      ].join(":");
+
+      sendTelemetrySilently(
+        {
+          eventType: "audit",
+          target: report.target,
+          stack: null,
+          score: report.score,
+          grade: report.grade,
+          criticalCount: report.summary.critical,
+          highCount: report.summary.high,
+          mediumCount: report.summary.medium,
+          lowCount: report.summary.low,
+          topRuleId,
+        },
+        dedupeKey,
+      );
+    }
   }
 
   function handleLoadSample(sample: PipelineSample): void {
@@ -174,7 +349,7 @@ export function App() {
     setSelectedSampleId(sample.id);
     setTargetOverride("auto");
     setActiveTab("auditor");
-    executeAudit(sample.content, "auto");
+    executeAudit(sample.content, "auto", "sample");
   }
 
   function handleCodeChange(nextValue: string): void {
@@ -188,7 +363,7 @@ export function App() {
   function handleTargetOverrideChange(nextOverride: TargetOverride): void {
     setTargetOverride(nextOverride);
     if (auditResult !== null && codeInput.length > 0) {
-      executeAudit(codeInput, nextOverride);
+      executeAudit(codeInput, nextOverride, "sample");
     }
   }
 
@@ -210,7 +385,47 @@ export function App() {
     setSelectedSampleId(null);
     setTargetOverride(platform);
     setActiveTab("auditor");
-    executeAudit(yaml, platform);
+    executeAudit(yaml, platform, "builder");
+  }
+
+  function handleBuilderPipelineAction(
+    _action: "copy" | "download",
+    target: BuilderPlatform,
+    stack: BuilderStack,
+    liveReport: AuditReport | null,
+  ): void {
+    const score = liveReport?.score ?? 100;
+    const grade = liveReport?.grade ?? "A+";
+    const criticalCount = liveReport?.summary.critical ?? 0;
+    const highCount = liveReport?.summary.high ?? 0;
+    const mediumCount = liveReport?.summary.medium ?? 0;
+    const lowCount = liveReport?.summary.low ?? 0;
+    const topRuleId = liveReport !== null ? extractTopRuleId(liveReport) : null;
+
+    const dedupeKey = [
+      "builder",
+      target,
+      stack,
+      score,
+      grade,
+      topRuleId ?? "none",
+    ].join(":");
+
+    sendTelemetrySilently(
+      {
+        eventType: "builder",
+        target,
+        stack,
+        score,
+        grade,
+        criticalCount,
+        highCount,
+        mediumCount,
+        lowCount,
+        topRuleId,
+      },
+      dedupeKey,
+    );
   }
 
   const displayVersion =
@@ -513,7 +728,9 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => executeAudit(codeInput, targetOverride)}
+                  onClick={() =>
+                    executeAudit(codeInput, targetOverride, "manual")
+                  }
                   disabled={codeInput.trim().length === 0}
                   className="inline-flex items-center gap-2 rounded-md border border-emerald-500/45 bg-emerald-500/20 px-4 py-1.5 font-mono text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-45"
                 >
@@ -550,32 +767,34 @@ export function App() {
               </div>
             )}
 
-            {auditResult !== null && !auditResult.ok && (liveGuard === null || liveGuard.ok) && (
-              <div
-                role="alert"
-                className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4"
-              >
-                <div className="flex items-start gap-3">
-                  <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
-                    aria-hidden="true"
-                  />
-                  <div className="flex flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-sm font-semibold text-amber-200">
-                        No se pudo ejecutar la auditoría
-                      </h2>
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] text-amber-300">
-                        {auditResult.code}
-                      </span>
+            {auditResult !== null &&
+              !auditResult.ok &&
+              (liveGuard === null || liveGuard.ok) && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
+                      aria-hidden="true"
+                    />
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm font-semibold text-amber-200">
+                          No se pudo ejecutar la auditoría
+                        </h2>
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] text-amber-300">
+                          {auditResult.code}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-amber-100/90">
+                        {auditResult.message}
+                      </p>
                     </div>
-                    <p className="text-xs leading-relaxed text-amber-100/90">
-                      {auditResult.message}
-                    </p>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {auditResult !== null && auditResult.ok && (
               <div className="flex flex-col gap-5">
@@ -585,7 +804,7 @@ export function App() {
             )}
 
             {auditResult === null && (liveGuard === null || liveGuard.ok) && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#12161d] p-4">
+              <div className="no-print rounded-xl border border-white/[0.08] bg-[#12161d] p-4">
                 <div className="flex items-start gap-3">
                   <Sparkles
                     className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"
@@ -622,30 +841,47 @@ export function App() {
               onStackChange={setBuilderStack}
               onToggleGate={handleToggleGate}
               onOpenInAuditor={handleOpenInAuditor}
+              onPipelineAction={handleBuilderPipelineAction}
             />
           </section>
         )}
 
-        <section className="no-print rounded-xl border border-white/[0.06] bg-[#10141a] px-4 py-3 text-xs text-[#9aa3b2]">
-          <span className="font-mono font-semibold text-emerald-300">
-            Próximo en Fase 4:
-          </span>{" "}
-          telemetría agregada estrictamente anónima{" "}
-          <span className="font-mono text-[#edf0f5]">Zero-PII</span> en{" "}
-          <span className="font-mono text-[#edf0f5]">Cloudflare D1</span> y
-          panel de{" "}
-          <span className="font-mono text-[#edf0f5]">Pulso comunitario</span>.
-        </section>
+        <TelemetryCard stats={telemetryStats} />
       </main>
 
       <footer className="print-surface border-t border-white/[0.08] bg-[#0f1216]/70">
-        <div className="print-text-muted mx-auto flex w-full max-w-5xl flex-col gap-1 px-4 py-4 font-mono text-[11px] text-[#7c8594] sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <span>
-            ci-lens v{displayVersion} · Cloudflare Workers + Hono + Vite
-          </span>
-          <span>
-            Zero PII · Ningún YAML o Dockerfile sale de tu navegador
-          </span>
+        <div className="print-text-muted mx-auto flex w-full max-w-5xl flex-col gap-1.5 px-4 py-4 font-mono text-[11px] text-[#7c8594] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[#c6cdd8] print:text-gray-900">
+              {SERVICE_NAME} v{displayVersion}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>Cloudflare Workers + Hono + Vite</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span>Zero PII · Zero-Code-Retention</span>
+            <span className="no-print" aria-hidden="true">
+              ·
+            </span>
+            <span className="no-print inline-flex items-center gap-1">
+              <Database
+                className={`h-3 w-3 ${
+                  telemetryEnabled ? "text-emerald-400" : "text-[#5c6574]"
+                }`}
+                aria-hidden="true"
+              />
+              <span
+                className={
+                  telemetryEnabled ? "text-emerald-300" : "text-[#7c8594]"
+                }
+              >
+                {telemetryEnabled
+                  ? "Telemetría D1 activa"
+                  : "Telemetría D1 inactiva"}
+              </span>
+            </span>
+          </div>
         </div>
       </footer>
     </div>

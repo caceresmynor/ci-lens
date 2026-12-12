@@ -19,6 +19,7 @@ import {
   BUILDER_STACKS,
   SECURITY_GATE_KEYS,
   type AuditGrade,
+  type AuditReport,
   type BuilderPlatform,
   type BuilderStack,
   type SecurityGateKey,
@@ -33,6 +34,12 @@ interface BuilderPanelProps {
   readonly onStackChange: (stack: BuilderStack) => void;
   readonly onToggleGate: (gate: SecurityGateKey) => void;
   readonly onOpenInAuditor: (yaml: string, target: BuilderPlatform) => void;
+  readonly onPipelineAction?: (
+    action: "copy" | "download",
+    target: BuilderPlatform,
+    stack: BuilderStack,
+    liveReport: AuditReport | null,
+  ) => void;
 }
 
 const PLATFORM_LABELS: Readonly<Record<BuilderPlatform, string>> = {
@@ -121,6 +128,7 @@ export function BuilderPanel({
   onStackChange,
   onToggleGate,
   onOpenInAuditor,
+  onPipelineAction,
 }: BuilderPanelProps) {
   const [copied, setCopied] = useState(false);
 
@@ -139,10 +147,13 @@ export function BuilderPanel({
     [gates],
   );
 
+  const liveReport = liveAudit.ok ? liveAudit.report : null;
+
   async function handleCopyYaml(): Promise<void> {
     try {
       await navigator.clipboard.writeText(generated.yaml);
       setCopied(true);
+      onPipelineAction?.("copy", generated.target, generated.stack, liveReport);
       window.setTimeout(() => {
         setCopied(false);
       }, 2000);
@@ -151,7 +162,14 @@ export function BuilderPanel({
     }
   }
 
-  const liveReport = liveAudit.ok ? liveAudit.report : null;
+  function handleDownloadYaml(): void {
+    downloadTextFile(
+      getBuilderDownloadFilename(generated.target, generated.stack),
+      generated.yaml,
+      "text/yaml;charset=utf-8",
+    );
+    onPipelineAction?.("download", generated.target, generated.stack, liveReport);
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -383,13 +401,7 @@ export function BuilderPanel({
 
             <button
               type="button"
-              onClick={() =>
-                downloadTextFile(
-                  getBuilderDownloadFilename(generated.target, generated.stack),
-                  generated.yaml,
-                  "text/yaml;charset=utf-8",
-                )
-              }
+              onClick={handleDownloadYaml}
               title={`Descargar ${getBuilderDownloadFilename(generated.target, generated.stack)}`}
               className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0d1015] px-3 py-1.5 font-mono text-xs text-[#edf0f5] transition-colors hover:border-emerald-500/40 hover:text-emerald-200"
             >
