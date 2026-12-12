@@ -1,5 +1,5 @@
 export const SERVICE_NAME = "ci-lens" as const;
-export const SERVICE_VERSION = "0.1.0" as const;
+export const SERVICE_VERSION = "0.2.0" as const;
 
 export const PIPELINE_TARGETS = [
   "github-actions",
@@ -8,6 +8,13 @@ export const PIPELINE_TARGETS = [
 ] as const;
 
 export type PipelineTarget = (typeof PIPELINE_TARGETS)[number];
+
+export const BUILDER_PLATFORMS = [
+  "github-actions",
+  "azure-pipelines",
+] as const;
+
+export type BuilderPlatform = (typeof BUILDER_PLATFORMS)[number];
 
 export const BUILDER_STACKS = [
   "node",
@@ -63,12 +70,26 @@ export const OWASP_CICD_RISKS = [
 
 export type OwaspCicdRisk = (typeof OWASP_CICD_RISKS)[number];
 
+export const OWASP_CICD_NAMES: Readonly<Record<OwaspCicdRisk, string>> = {
+  "CICD-SEC-1": "Insufficient Flow Control Mechanisms",
+  "CICD-SEC-2": "Inadequate Identity and Access Management",
+  "CICD-SEC-3": "Dependency Chain Abuse",
+  "CICD-SEC-4": "Poisoned Pipeline Execution (PPE)",
+  "CICD-SEC-5": "Insufficient PBAC (Pipeline-Based Access Controls)",
+  "CICD-SEC-6": "Insufficient Credential Hygiene",
+  "CICD-SEC-7": "Insecure System Configuration",
+  "CICD-SEC-8": "Ungoverned Usage of 3rd Party Services",
+  "CICD-SEC-9": "Improper Artifact Integrity Validation",
+  "CICD-SEC-10": "Insufficient Logging and Visibility",
+};
+
 export interface Finding {
   readonly id: string;
   readonly ruleId: string;
   readonly severity: FindingSeverity;
   readonly title: string;
   readonly line: number;
+  readonly snippet: string;
   readonly owaspCicd: OwaspCicdRisk;
   readonly cwe: string;
   readonly message: string;
@@ -95,7 +116,7 @@ export interface AuditReport {
 }
 
 export interface BuilderConfig {
-  readonly target: PipelineTarget;
+  readonly target: BuilderPlatform;
   readonly stack: BuilderStack;
   readonly gates: SecurityGates;
 }

@@ -13,7 +13,7 @@ describe("Worker API", () => {
     expect(body).toEqual({
       status: "ok",
       service: "ci-lens",
-      version: "0.1.0",
+      version: "0.2.0",
     });
 
     for (const [header, expectedValue] of Object.entries(
