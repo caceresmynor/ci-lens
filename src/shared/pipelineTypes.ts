@@ -1,5 +1,5 @@
 export const SERVICE_NAME = "ci-lens" as const;
-export const SERVICE_VERSION = "0.2.0" as const;
+export const SERVICE_VERSION = "0.3.0" as const;
 
 export const PIPELINE_TARGETS = [
   "github-actions",
