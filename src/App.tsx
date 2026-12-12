@@ -219,30 +219,34 @@ export function App() {
       : SERVICE_VERSION;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0c0e11] text-[#edf0f5]">
-      <header className="border-b border-white/[0.08] bg-[#0f1216]/90 backdrop-blur-sm">
+    <div className="flex min-h-screen flex-col bg-[#0c0e11] text-[#edf0f5] print:bg-white print:text-gray-900">
+      <header className="print-surface border-b border-white/[0.08] bg-[#0f1216]/90 backdrop-blur-sm">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-[#161a21]">
+            <div className="print-surface flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-[#161a21]">
               <Shield
-                className="h-4 w-4 text-emerald-400"
+                className="h-4 w-4 text-emerald-400 print:text-emerald-700"
                 aria-hidden="true"
               />
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="font-mono text-sm font-semibold tracking-tight text-[#edf0f5]">
+              <span className="print-text-primary font-mono text-sm font-semibold tracking-tight text-[#edf0f5]">
                 {SERVICE_NAME}
               </span>
-              <span className="font-mono text-xs text-[#7c8594]">
+              <span className="print-text-muted font-mono text-xs text-[#7c8594]">
                 v{displayVersion}
               </span>
             </div>
           </div>
 
+          <div className="print-show hidden font-mono text-xs text-gray-600">
+            Reporte ejecutivo Shift-Left CI/CD · Zero-Code-Retention
+          </div>
+
           <div
             role="status"
             aria-live="polite"
-            className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#141820] px-3 py-1 font-mono text-xs"
+            className="no-print inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-[#141820] px-3 py-1 font-mono text-xs"
           >
             {healthState.kind === "online" && (
               <>
@@ -276,7 +280,7 @@ export function App() {
       </header>
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
-        <section className="flex flex-col gap-3">
+        <section className="no-print flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#9aa3b2]">
             <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-emerald-300">
               <Lock className="h-3 w-3" aria-hidden="true" />
@@ -305,7 +309,7 @@ export function App() {
 
         <nav
           aria-label="Modos de ci-lens"
-          className="flex items-center gap-2 border-b border-white/[0.08] pb-3"
+          className="no-print flex items-center gap-2 border-b border-white/[0.08] pb-3"
         >
           <div
             role="tablist"
@@ -355,7 +359,7 @@ export function App() {
             aria-labelledby="tab-auditor"
             className="flex flex-col gap-5"
           >
-            <div className="flex flex-col gap-2.5">
+            <div className="no-print flex flex-col gap-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-xs font-medium uppercase tracking-wider text-[#7c8594]">
                   Plantillas vulnerables (1 clic y audita)
@@ -409,7 +413,7 @@ export function App() {
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#11151b]">
+            <div className="no-print overflow-hidden rounded-xl border border-white/[0.08] bg-[#11151b]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#151a22] px-3.5 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <FileCode2
@@ -622,22 +626,20 @@ export function App() {
           </section>
         )}
 
-        <section className="rounded-xl border border-white/[0.06] bg-[#10141a] px-4 py-3 text-xs text-[#9aa3b2]">
+        <section className="no-print rounded-xl border border-white/[0.06] bg-[#10141a] px-4 py-3 text-xs text-[#9aa3b2]">
           <span className="font-mono font-semibold text-emerald-300">
-            Próximo en Fase 3:
+            Próximo en Fase 4:
           </span>{" "}
-          parches <span className="font-mono text-[#edf0f5]">diff</span>{" "}
-          accionables línea por línea y exportación segura en{" "}
-          <span className="font-mono text-[#edf0f5]">SARIF</span>,{" "}
-          <span className="font-mono text-[#edf0f5]">Markdown</span>,{" "}
-          <span className="font-mono text-[#edf0f5]">JSON</span>,{" "}
-          <span className="font-mono text-[#edf0f5]">CSV anti-CWE-1236</span> y{" "}
-          <span className="font-mono text-[#edf0f5]">PDF</span>.
+          telemetría agregada estrictamente anónima{" "}
+          <span className="font-mono text-[#edf0f5]">Zero-PII</span> en{" "}
+          <span className="font-mono text-[#edf0f5]">Cloudflare D1</span> y
+          panel de{" "}
+          <span className="font-mono text-[#edf0f5]">Pulso comunitario</span>.
         </section>
       </main>
 
-      <footer className="border-t border-white/[0.08] bg-[#0f1216]/70">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-4 py-4 font-mono text-[11px] text-[#7c8594] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <footer className="print-surface border-t border-white/[0.08] bg-[#0f1216]/70">
+        <div className="print-text-muted mx-auto flex w-full max-w-5xl flex-col gap-1 px-4 py-4 font-mono text-[11px] text-[#7c8594] sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span>
             ci-lens v{displayVersion} · Cloudflare Workers + Hono + Vite
           </span>

@@ -3,12 +3,17 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Download,
   FileCode2,
   ShieldCheck,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { auditPipeline } from "../engine/auditor";
 import { generatePipeline } from "../engine/builder";
+import {
+  downloadTextFile,
+  getBuilderDownloadFilename,
+} from "../utils/exporters";
 import {
   BUILDER_PLATFORMS,
   BUILDER_STACKS,
@@ -374,6 +379,22 @@ export function BuilderPanel({
                   <span>Copiar YAML</span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                downloadTextFile(
+                  getBuilderDownloadFilename(generated.target, generated.stack),
+                  generated.yaml,
+                  "text/yaml;charset=utf-8",
+                )
+              }
+              title={`Descargar ${getBuilderDownloadFilename(generated.target, generated.stack)}`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0d1015] px-3 py-1.5 font-mono text-xs text-[#edf0f5] transition-colors hover:border-emerald-500/40 hover:text-emerald-200"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Descargar archivo</span>
             </button>
 
             <button

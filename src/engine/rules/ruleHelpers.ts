@@ -4,7 +4,7 @@ import type {
   OwaspCicdRisk,
 } from "../../shared/pipelineTypes";
 
-const MAX_SNIPPET_LENGTH = 140;
+const MAX_SNIPPET_LENGTH = 480;
 
 const SENSITIVE_KEY_TOKENS: readonly string[] = [
   "PASSWORD",

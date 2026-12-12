@@ -1,6 +1,6 @@
 {
   "name": "ci-lens",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Shift-Left CI/CD pipeline builder & static security auditor for GitHub Actions, Azure Pipelines, and Dockerfiles on Cloudflare Workers.",

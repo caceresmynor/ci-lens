@@ -2,13 +2,13 @@
 
 Estudio interactivo *Shift-Left* de pipelines CI/CD seguros por diseño (**Constructor + Auditor estático**) para **GitHub Actions**, **Azure Pipelines YAML** y **Dockerfiles**, desplegado en **Cloudflare Workers** (Static Assets + Hono) con **cero dependencias de red saliente** y política estricta **Zero PII / Zero-Code-Retention**.
 
-> **Estado actual:** Fase 2 (`v0.2.0`) — Motor determinístico de auditoría estática en memoria (22 reglas mapeadas a OWASP Top 10 CI/CD + CWE con puntuación `0–100` y calificación `A+`–`F`), Constructor interactivo endurecido para GitHub Actions y Azure Pipelines (4 stacks × 7 *security gates*) conectado en tiempo real al auditor, y API mínima `/api/health`. Los parches *diff* y la exportación segura (SARIF, Markdown, JSON, CSV anti-CWE-1236 y PDF) llegan en Fase 3.
+> **Estado actual:** Fase 3 (`v0.3.0`) — Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE, Constructor interactivo endurecido con descarga directa, parches `diff` accionables línea por línea para las 22 reglas y exportación segura con 0 dependencias en **SARIF 2.1.0**, **Markdown**, **JSON**, **CSV (anti-CWE-1236)** y **PDF**. La telemetría agregada Zero-PII en Cloudflare D1 y el panel de Pulso comunitario llegan en Fase 4.
 
 ---
 
 ## Arquitectura
 
-Todo el análisis estático, el cálculo de puntuación y la generación de pipelines endurecidos se ejecutan íntegramente en memoria con TypeScript puro (0 ms de red), sin enviar jamás el YAML o `Dockerfile` del usuario a servidores externos ni almacenarlo en bases de datos o cachés.
+Todo el análisis estático, la generación de parches `diff`, la construcción de pipelines y la exportación de reportes se ejecutan íntegramente en memoria con TypeScript puro (0 ms de red), sin enviar jamás el YAML o `Dockerfile` del usuario a servidores externos ni almacenarlo en bases de datos o cachés.
 
 ```mermaid
 flowchart TD
@@ -17,6 +17,8 @@ flowchart TD
     subgraph Browser["Navegador (Ejecución local, cero persistencia)"]
         UI --> Guard["src/engine/inputGuard.ts\nZod + Máx. 64 KB / 1500 líneas\nDetector de formato"]
         Guard --> Auditor["src/engine/auditor.ts\n22 reglas lineales O(n)\n+ scoring.ts (0–100 / A+–F)"]
+        Auditor --> Patches["src/engine/patches.ts\nParches unified diff (22 reglas)"]
+        Auditor --> Exporters["src/utils/exporters.ts\nSARIF 2.1.0 · MD · JSON · CSV (anti-CWE-1236) · PDF"]
         UI --> Builder["src/engine/builder.ts\nConstructor Shift-Left\n(2 plataformas × 4 stacks × 7 gates)"]
         Builder -->|"Auditoría en vivo"| Auditor
         UI --> Samples["src/engine/samples.ts\n3 plantillas vulnerables"]
@@ -24,7 +26,7 @@ flowchart TD
 
     subgraph Edge["Cloudflare Workers (Static Assets + Hono)"]
         Assets["Static Assets + public/_headers\nCSP estricta, DENY, nosniff"]
-        Worker["src/worker/index.ts (Hono)\nGET /api/health (v0.2.0)"]
+        Worker["src/worker/index.ts (Hono)\nGET /api/health (v0.3.0)"]
         SecMW["securityHeaders middleware"]
         Worker --> SecMW
     end
@@ -39,7 +41,50 @@ flowchart TD
 - **Frontend:** Vite + React 19 + TypeScript estricto + Tailwind CSS v4 + Lucide React
 - **Edge & Empaquetado:** Cloudflare Workers (Static Assets) + Hono + `@cloudflare/vite-plugin` + Wrangler
 - **Validación y pruebas:** Zod v4 + Vitest
-- **Política de código:** Cero `any`, cero `@ts-ignore`, cero `@ts-expect-error`, cero `dangerouslySetInnerHTML`
+- **Política de código:** Cero `any`, cero `@ts-ignore`, cero `@ts-expect-error`, cero `dangerouslySetInnerHTML`, cero librerías externas de exportación
+
+---
+
+## Exportación segura (5 formatos, 0 dependencias)
+
+Desde la tarjeta de resultados del **Auditor** puedes exportar el reporte sin salir del navegador:
+
+| Formato | Extensión | Uso principal | Controles de seguridad integrados |
+| --- | --- | --- | --- |
+| **SARIF 2.1.0** | `.sarif` | GitHub Code Scanning y Azure DevOps Advanced Security | Esquema oficial `sarif-2.1.0.json`, reglas deduplicadas con `helpUri`/tags OWASP + CWE, mapeo de `level` (`error`/`warning`/`note`) y `region.startLine`. |
+| **Markdown** | `.md` | Pull Requests, Issues y Jira | Escapado estricto de pipes (`\|`), saltos de línea (`<br>`) y *code fences* (` ``` `) para evitar inyección de formato; incluye parches `diff`. |
+| **JSON** | `.json` | Integración automatizada y evidencia auditable | Serialización estricta de `AuditReport` con `JSON.stringify`, sin incluir nunca el código fuente completo del usuario (**Zero-Code-Retention**). |
+| **CSV (Excel)** | `.csv` | Hojas de cálculo y tableros ejecutivos | UTF-8 BOM (`\uFEFF`), escapado RFC 4180 y **protección anti-CSV Formula Injection (CWE-1236)** prefijando `'` ante `=`, `+`, `-`, `@`, `\t` o `\r` (incluso tras espacios o controles iniciales). |
+| **PDF** | Impresión | Reporte ejecutivo listo para compartir | `window.print()` + hoja `@media print` en paleta clara de alto contraste, ocultando controles/editor y aplicando `break-inside: avoid` por hallazgo. |
+
+### Integración real de `.sarif` con GitHub Code Scanning
+
+El archivo `ci-lens-*.sarif` exportado cumple **SARIF 2.1.0** y puede subirse directamente a la pestaña **Security → Code scanning alerts** de GitHub:
+
+```yaml
+name: Upload ci-lens SARIF
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  upload-sarif:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Subir reporte SARIF de ci-lens
+        uses: github/codeql-action/upload-sarif@ce28f5bb42b7a9f2c824e633a3f6ee835bab6858 # v3
+        with:
+          sarif_file: ci-lens-github-actions-report.sarif
+          category: ci-lens
+```
 
 ---
 
@@ -57,9 +102,9 @@ Calificaciones: **`A+`** (`95–100`), **`A`** (`90–94`), **`B`** (`80–89`),
 
 ---
 
-## Catálogo de Reglas Estáticas (22 reglas)
+## Catálogo de Reglas Estáticas (22 reglas + 22 parches `diff`)
 
-Todas las reglas se ejecutan línea por línea en tiempo lineal $O(n)$ (libres de ReDoS), reportan la línea exacta, un extracto acotado (con redacción automática de literales secretos) y una recomendación de remediación accionable.
+Todas las reglas se ejecutan línea por línea en tiempo lineal $O(n)$ (libres de ReDoS), reportan la línea exacta, un extracto acotado (con redacción automática de literales secretos), un parche `diff` contextualizado (`src/engine/patches.ts`) y una recomendación de remediación accionable.
 
 ### GitHub Actions (`src/engine/rules/githubActionsRules.ts`)
 
@@ -100,15 +145,16 @@ Todas las reglas se ejecutan línea por línea en tiempo lineal $O(n)$ (libres d
 
 ---
 
-## Threat Model Inicial
+## Threat Model
 
-| Amenaza | Superficie afectada | Impacto potencial | Mitigación implementada / planificada |
+| Amenaza | Superficie afectada | Impacto potencial | Mitigación implementada |
 | --- | --- | --- | --- |
-| **XSS en preview / export** | Renderizado de código YAML/Dockerfile, extractos de hallazgos y exportaciones | Ejecución de JavaScript arbitrario en el origen de la app | Cero `dangerouslySetInnerHTML` en todo el proyecto; renderizado declarativo de texto en React; CSP estricta (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'`) tanto en `public/_headers` como en respuestas `/api/*`. |
-| **ReDoS en reglas regex sobre YAML malicioso** | Detector de formato y motor de 22 reglas estáticas sobre payloads construidos maliciosamente | Congelamiento del hilo del navegador o agotamiento de CPU en Worker | Corte previo en `inputGuard.ts` antes de analizar; prohibición de regex con cuantificadores anidados o *backtracking* exponencial; evaluación línea por línea en tiempo lineal $O(n)$ con entradas acotadas. |
-| **Abuso por tamaño de payload (DoS)** | Editor del cliente y motor estático | Consumo excesivo de memoria/CPU en navegador o Worker | Validación Zod estricta en `src/engine/inputGuard.ts`: máximo **64 KB (`65 536` bytes UTF-8)** y **1500 líneas**, rechazo de payloads vacíos, bytes nulos (`\u0000`) y caracteres binarios de control. |
-| **CSV / SARIF Injection** | Exportación de reportes de auditoría (Fase 3) | Ejecución de fórmulas maliciosas en hojas de cálculo (`=cmd\|...`, CWE-1236) o corrupción de archivos SARIF | Neutralización obligatoria de prefijos peligrosos (`=`, `+`, `-`, `@`, `\t`, `\r`) en celdas CSV y serialización SARIF v2.1.0 exclusivamente mediante objetos tipados y `JSON.stringify` sin concatenación manual de cadenas. |
-| **Filtración o retención de código del usuario (Zero-Code-Retention / Zero PII)** | Red, logs, extractos de hallazgos o bindings de Cloudflare | Exposición de secretos internos, topología CI/CD o PII del usuario | Ningún YAML o `Dockerfile` se envía a terceros ni se guarda en disco, `localStorage`, cookies, KV o D1. Redacción automática de valores literales secretos en `snippet`, cero llamadas `fetch` salientes, `connect-src 'self'`, `Referrer-Policy: no-referrer` y sin bindings de persistencia en Fase 1–3. |
+| **XSS en preview / export** | Renderizado de código YAML/Dockerfile, extractos `snippet`, parches `diff` y exportaciones | Ejecución de JavaScript arbitrario en el origen de la app | Cero `dangerouslySetInnerHTML` en todo el proyecto; renderizado declarativo de texto en React; CSP estricta (`default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'`) en `public/_headers` y middleware `/api/*`. |
+| **CSV Formula Injection (`CWE-1236`)** | Exportación `.csv` consumida en Microsoft Excel / LibreOffice Calc / Google Sheets con celdas derivadas de YAML/Dockerfile no confiable | Ejecución de fórmulas o comandos DDE (`=cmd\|' /C calc'!A0`, `+1+1`, `-2+3`, `@SUM(...)`, `\t=1+1`, espacios previos a `=`) al abrir el archivo | `sanitizeCsvCell()` en `src/utils/exporters.ts` inspecciona tanto el primer carácter como el primer carácter no-espacio/no-control en tiempo lineal y prefija comilla simple (`'`) ante cualquier `=`, `+`, `-`, `@`, `\t` o `\r`, combinado con UTF-8 BOM y escapado RFC 4180. |
+| **SARIF / Markdown Injection** | Exportación `.sarif` y `.md` con fragmentos no confiables | Corrupción de alertas Code Scanning o ruptura de tablas/bloques de código Markdown | Serialización SARIF 2.1.0 estricta mediante objetos tipados y `JSON.stringify`; escapado obligatorio de `\|`, `\`, saltos de línea y triple *backtick* en `exportToMarkdown()`. |
+| **ReDoS en reglas regex sobre YAML malicioso** | Detector de formato y motor de 22 reglas estáticas | Congelamiento del hilo del navegador o agotamiento de CPU en Worker | Corte previo en `inputGuard.ts`; prohibición de regex con cuantificadores anidados o *backtracking* catastrófico; evaluación lineal $O(n)$ con entradas acotadas. |
+| **Abuso por tamaño de payload (DoS)** | Editor del cliente y motor estático | Consumo excesivo de memoria/CPU | Validación Zod estricta en `src/engine/inputGuard.ts`: máximo **64 KB (`65 536` bytes UTF-8)** y **1500 líneas**, rechazo de payloads vacíos, bytes nulos (`\u0000`) y caracteres binarios de control; colapsado visual de snippets > 160 caracteres. |
+| **Filtración o retención de código del usuario (Zero-Code-Retention / Zero PII)** | Red, logs, exportaciones JSON o bindings de Cloudflare | Exposición de secretos internos, topología CI/CD o PII del usuario | Ningún YAML o `Dockerfile` se envía a terceros ni se guarda en disco, `localStorage`, cookies, KV o D1. El export JSON excluye el archivo fuente completo, los secretos literales se redactan en `snippet`, cero llamadas `fetch` salientes y sin bindings de persistencia en Fase 1–3. |
 
 ---
 
@@ -132,20 +178,24 @@ ci-lens/
 │   │   ├── inputGuard.ts               # Guardia Zod (64 KB / 1500 líneas), normalización y detector de formato
 │   │   ├── scoring.ts                  # Puntaje determinístico 0–100 y calificación A+–F
 │   │   ├── auditor.ts                  # Orquestador estático en memoria
+│   │   ├── patches.ts                  # Generador de parches unified diff para las 22 reglas
 │   │   ├── builder.ts                  # Constructor endurecido (GitHub Actions & Azure Pipelines)
 │   │   ├── samples.ts                  # 3 plantillas vulnerables precargadas
-│   │   └── *.test.ts                   # Suites Vitest (inputGuard, samples, auditor, builder)
+│   │   └── *.test.ts                   # Suites Vitest (inputGuard, samples, auditor, builder, patches)
+│   ├── utils/
+│   │   ├── exporters.ts                # Exportadores 0-deps (SARIF 2.1.0, MD, JSON, CSV anti-CWE-1236)
+│   │   └── exporters.test.ts
 │   ├── components/
-│   │   ├── ScoreCard.tsx               # Tarjeta de puntaje, severidades y píldoras OWASP CI/CD
-│   │   ├── FindingsList.tsx            # Lista de hallazgos filtrable con snippet y remediación
-│   │   └── BuilderPanel.tsx            # Constructor interactivo + barra de auditoría en vivo
+│   │   ├── ScoreCard.tsx               # Tarjeta de puntaje, OWASP CI/CD y barra de exportación (5 formatos)
+│   │   ├── FindingsList.tsx            # Hallazgos filtrables, snippets colapsables y parches diff
+│   │   └── BuilderPanel.tsx            # Constructor interactivo, auditoría en vivo y descarga directa
 │   ├── worker/
 │   │   ├── middleware/
 │   │   │   └── securityHeaders.ts      # Cabeceras defensivas para /api/*
-│   │   ├── index.ts                    # API Hono mínima (GET /api/health v0.2.0)
+│   │   ├── index.ts                    # API Hono mínima (GET /api/health v0.3.0)
 │   │   └── index.test.ts
-│   ├── App.tsx                         # Shell móvil-primero (Auditor + Constructor)
-│   ├── index.css
+│   ├── App.tsx                         # Shell móvil-primero (Auditor + Constructor + Print PDF)
+│   ├── index.css                       # Tailwind v4 + hoja ejecutiva @media print
 │   └── main.tsx
 ├── AGENTS.md                           # Reglas de ingeniería y seguridad Shift-Left
 ├── vite.config.ts
@@ -179,6 +229,6 @@ npx wrangler deploy --dry-run
 ## Hoja de ruta
 
 - **Fase 1 (`v0.1.0` — completada):** Base del proyecto, contratos tipados, guardia defensiva de entrada (`64 KB` / `1500` líneas), plantillas vulnerables precargadas, `/api/health`, UI base móvil-primero y CI endurecido.
-- **Fase 2 (`v0.2.0` — actual):** Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE con puntuación (`0–100`, `A+`–`F`) y Constructor interactivo en vivo (GitHub Actions + Azure Pipelines × 4 stacks × 7 *security gates*) autoconsistente con el auditor.
-- **Fase 3:** Parches *diff* línea por línea y exportación segura (SARIF v2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF).
-- **Fase 4:** Telemetría agregada estrictamente anónima y protecciones opcionales en Cloudflare (sujetas a gobernanza Zero PII / Zero-Code-Retention).
+- **Fase 2 (`v0.2.0` — completada):** Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE con puntuación (`0–100`, `A+`–`F`) y Constructor interactivo en vivo (GitHub Actions + Azure Pipelines × 4 stacks × 7 *security gates*).
+- **Fase 3 (`v0.3.0` — actual):** Parches `diff` accionables línea por línea para las 22 reglas, descarga directa desde el Constructor y exportación segura con 0 dependencias en SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF (`@media print`).
+- **Fase 4:** Telemetría agregada estrictamente anónima Zero-PII en Cloudflare D1 y panel de **Pulso comunitario** (sujetos a gobernanza estricta en `AGENTS.md`).
