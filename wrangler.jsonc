@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ci-lens",
+  "compatibility_date": "2026-12-12",
+  "main": "src/worker/index.ts",
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Clean preview configuration — no D1, KV, or Turnstile bindings in Phase 1.
+  "previews": {}
+}
