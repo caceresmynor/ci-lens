@@ -1,5 +1,8 @@
 export const SERVICE_NAME = "ci-lens" as const;
-export const SERVICE_VERSION = "1.0.0" as const;
+export const SERVICE_VERSION = "1.1.0" as const;
+
+export const LOCALES = ["es", "en"] as const;
+export type Locale = (typeof LOCALES)[number];
 
 export const PIPELINE_TARGETS = [
   "github-actions",

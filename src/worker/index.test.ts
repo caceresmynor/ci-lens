@@ -18,8 +18,8 @@ const SAMPLE_TELEMETRY_EVENT: TelemetryEventPayload = {
   topRuleId: "GHA-004",
 };
 
-describe("Worker API (v1.0.0)", () => {
-  it("GET /api/health returns v1.0.0, telemetry capability false without D1, and defensive headers", async () => {
+describe("Worker API (v1.1.0)", () => {
+  it("GET /api/health returns v1.1.0, telemetry capability false without D1, and defensive headers", async () => {
     const response = await app.request("/api/health", {
       method: "GET",
     });
@@ -29,7 +29,7 @@ describe("Worker API (v1.0.0)", () => {
     expect(body).toEqual({
       status: "ok",
       service: "ci-lens",
-      version: "1.0.0",
+      version: "1.1.0",
       capabilities: {
         telemetry: false,
       },
@@ -51,7 +51,7 @@ describe("Worker API (v1.0.0)", () => {
     expect(body).toEqual({
       status: "ok",
       service: "ci-lens",
-      version: "1.0.0",
+      version: "1.1.0",
       capabilities: {
         telemetry: true,
       },

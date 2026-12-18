@@ -1,4 +1,5 @@
-import type { Finding } from "../../shared/pipelineTypes";
+import { RULE_COPY } from "../../i18n";
+import type { Finding, Locale } from "../../shared/pipelineTypes";
 import {
   createFinding,
   findWordIndex,
@@ -124,7 +125,9 @@ function parseKeyValue(
 
 export function runAzurePipelinesRules(
   normalizedContent: string,
+  locale: Locale = "es",
 ): readonly Finding[] {
+  const copy = RULE_COPY[locale];
   const lines = normalizedContent.split("\n");
   const findings: Finding[] = [];
 
@@ -146,7 +149,6 @@ export function runAzurePipelinesRules(
   let inResourcesBlock = false;
   let resourcesBaseIndent = -1;
 
-  // Track `checkout: self` blocks to verify `persistCredentials: false`
   let checkoutSelfLine: number | null = null;
   let checkoutSelfSnippet = "";
   let checkoutSelfIndent = -1;
@@ -163,15 +165,11 @@ export function runAzurePipelinesRules(
         createFinding({
           ruleId: "AZP-001",
           severity: "high",
-          title: "checkout: self sin deshabilitar persistCredentials",
           line: checkoutSelfLine,
           snippet: checkoutSelfSnippet,
           owaspCicd: "CICD-SEC-2",
           cwe: "CWE-522",
-          message:
-            "El paso `checkout: self` no establece explícitamente `persistCredentials: false`, pudiendo dejar el token OAuth disponible en la configuración de Git.",
-          remediation:
-            "Agrega `persistCredentials: false` debajo de `- checkout: self` para impedir reutilización del token en pasos posteriores.",
+          ...copy["AZP-001"].missingPersistFalse,
         }),
       );
     }
@@ -193,14 +191,11 @@ export function runAzurePipelinesRules(
         createFinding({
           ruleId: "AZP-002",
           severity: "critical",
-          title: "Inyección de comandos con variable de build/PR no confiable",
           line: lineNumber,
           snippet: rawLine,
           owaspCicd: "CICD-SEC-4",
           cwe: "CWE-78",
-          message: `La variable \`${untrustedVar}\` puede contener caracteres de control de shell suministrados por un commit o PR externo y se expande antes de ejecutar el script.`,
-          remediation:
-            "Mapea la variable a través del bloque `env:` del paso y consúmela citada (`\"$VAR\"`) en lugar de interpolarla directamente con `$(...)`.",
+          ...copy["AZP-002"].untrustedVar(untrustedVar),
         }),
       );
     }
@@ -210,15 +205,11 @@ export function runAzurePipelinesRules(
         createFinding({
           ruleId: "AZP-003",
           severity: "critical",
-          title: "Exposición de secreto en logs de script",
           line: lineNumber,
           snippet: rawLine,
           owaspCicd: "CICD-SEC-6",
           cwe: "CWE-798",
-          message:
-            "Se imprime una variable sensible en stdout (`echo` / `Write-Host`), arriesgando filtración de secretos o PATs en los logs del pipeline.",
-          remediation:
-            "Elimina la impresión de variables sensibles y marca las credenciales como variables secretas en Library / Azure Key Vault.",
+          ...copy["AZP-003"].echoSecret,
         }),
       );
     }
@@ -228,15 +219,11 @@ export function runAzurePipelinesRules(
         createFinding({
           ruleId: "AZP-004",
           severity: "high",
-          title: "Descarga y ejecución remota sin verificación (curl/wget | sh o iex)",
           line: lineNumber,
           snippet: rawLine,
           owaspCicd: "CICD-SEC-3",
           cwe: "CWE-829",
-          message:
-            "Ejecutar código descargado directamente vía `curl | sh`, `wget | bash` o `Invoke-Expression`/`iex` abre un vector crítico de compromiso de la cadena de suministro.",
-          remediation:
-            "Usa tareas oficiales versionadas, contenedores con tag/digest fijo o verifica el checksum SHA-256 antes de ejecutar cualquier binario.",
+          ...copy["AZP-004"].remoteExec,
         }),
       );
     }
@@ -297,12 +284,14 @@ export function runAzurePipelinesRules(
       hasTimeoutInMinutes = true;
     }
 
-    if (firstJobLine === null && (kv.key === "job" || kv.key === "deployment")) {
+    if (
+      firstJobLine === null &&
+      (kv.key === "job" || kv.key === "deployment")
+    ) {
       firstJobLine = lineNumber;
       firstJobSnippet = rawLine;
     }
 
-    // AZP-001: checkout: self & persistCredentials
     if (kv.key === "checkout" && unquote(kv.value).toLowerCase() === "self") {
       finalizeCheckoutCheck();
       checkoutSelfLine = lineNumber;
@@ -321,15 +310,11 @@ export function runAzurePipelinesRules(
           createFinding({
             ruleId: "AZP-001",
             severity: "high",
-            title: "persistCredentials: true expone el token OAuth en el agente",
             line: lineNumber,
             snippet: rawLine,
             owaspCicd: "CICD-SEC-2",
             cwe: "CWE-522",
-            message:
-              "`persistCredentials: true` deja las credenciales de acceso al repositorio almacenadas en `.git/config` durante toda la ejecución del job.",
-            remediation:
-              "Configura `persistCredentials: false` en el paso `- checkout: self`.",
+            ...copy["AZP-001"].explicitPersistTrue,
           }),
         );
       } else if (normalizedBool === "false" && checkoutSelfLine !== null) {
@@ -338,10 +323,10 @@ export function runAzurePipelinesRules(
       continue;
     }
 
-    // AZP-007: vmImage floating/obsolete check
     if (kv.key === "vmImage" && kv.value.length > 0) {
       hasPool = true;
-      const imageValue = unquote(kv.value).toLowerCase();
+      const unquotedImage = unquote(kv.value);
+      const imageValue = unquotedImage.toLowerCase();
       const unsafeImage = UNSAFE_AZP_VM_IMAGES.find(
         (candidate) => imageValue === candidate,
       );
@@ -350,21 +335,17 @@ export function runAzurePipelinesRules(
           createFinding({
             ruleId: "AZP-007",
             severity: "medium",
-            title: "Imagen de agente flotante u obsoleta en pool.vmImage",
             line: lineNumber,
             snippet: rawLine,
             owaspCicd: "CICD-SEC-1",
             cwe: "CWE-269",
-            message: `La imagen \`${unquote(kv.value)}\` es flotante u obsoleta, lo que introduce cambios inesperados en el entorno de ejecución.`,
-            remediation:
-              "Fija una imagen estable y soportada explícitamente, como `vmImage: 'ubuntu-24.04'`.",
+            ...copy["AZP-007"].floatingVmImage(unquotedImage),
           }),
         );
       }
       continue;
     }
 
-    // AZP-006: continueOnError: true
     if (
       kv.key === "continueOnError" &&
       unquote(kv.value).toLowerCase() === "true"
@@ -373,21 +354,16 @@ export function runAzurePipelinesRules(
         createFinding({
           ruleId: "AZP-006",
           severity: "medium",
-          title: "continueOnError: true permite ignorar fallos de seguridad o validación",
           line: lineNumber,
           snippet: rawLine,
           owaspCicd: "CICD-SEC-4",
           cwe: "CWE-754",
-          message:
-            "`continueOnError: true` provoca que el pipeline continúe incluso si un paso de verificación o control de seguridad falla.",
-          remediation:
-            "Elimina `continueOnError: true` o cámbialo a `false` para que los gates de seguridad bloqueen el despliegue al detectar fallos.",
+          ...copy["AZP-006"].continueOnError,
         }),
       );
       continue;
     }
 
-    // AZP-003: variables: section plaintext secret detection
     if (kv.key === "variables" && kv.value.length === 0) {
       inVariablesBlock = true;
       variablesBaseIndent = indent;
@@ -408,19 +384,20 @@ export function runAzurePipelinesRules(
             createFinding({
               ruleId: "AZP-003",
               severity: "critical",
-              title: "Secreto o credencial en texto plano en variables",
               line: lineNumber,
               snippet: redactAssignmentSnippet(rawLine, ":"),
               owaspCicd: "CICD-SEC-6",
               cwe: "CWE-798",
-              message: `La variable \`${pendingVarListName}\` define un valor sensible en texto plano dentro del archivo YAML.`,
-              remediation:
-                "Mueve la credencial a un Variable Group protegido o a Azure Key Vault enlazado al pipeline.",
+              ...copy["AZP-003"].plaintextListVar(pendingVarListName),
             }),
           );
         }
         pendingVarListName = null;
-      } else if (kv.key !== "group" && kv.key !== "template" && kv.key !== "readonly") {
+      } else if (
+        kv.key !== "group" &&
+        kv.key !== "template" &&
+        kv.key !== "readonly"
+      ) {
         if (
           (isSensitiveKeyName(kv.key) && !isDynamicSecretReference(kv.value)) ||
           hasHighConfidenceSecretLiteral(kv.value)
@@ -429,14 +406,11 @@ export function runAzurePipelinesRules(
             createFinding({
               ruleId: "AZP-003",
               severity: "critical",
-              title: "Secreto o credencial en texto plano en variables",
               line: lineNumber,
               snippet: redactAssignmentSnippet(rawLine, ":"),
               owaspCicd: "CICD-SEC-6",
               cwe: "CWE-798",
-              message: `La variable \`${kv.key}\` contiene un secreto literal en el YAML del pipeline.`,
-              remediation:
-                "Revoca la credencial, guárdala como variable secreta en Azure DevOps Library o Azure Key Vault y nunca la incluyas en el repositorio.",
+              ...copy["AZP-003"].plaintextMapVar(kv.key),
             }),
           );
         }
@@ -444,7 +418,6 @@ export function runAzurePipelinesRules(
       continue;
     }
 
-    // AZP-005: resources: repositories mutable branch refs & template mutable refs
     if (kv.key === "resources" && kv.value.length === 0) {
       inResourcesBlock = true;
       resourcesBaseIndent = indent;
@@ -452,7 +425,8 @@ export function runAzurePipelinesRules(
     }
 
     if (kv.key === "template" && kv.value.length > 0) {
-      const templateVal = unquote(kv.value).toLowerCase();
+      const unquotedTemplate = unquote(kv.value);
+      const templateVal = unquotedTemplate.toLowerCase();
       const matchedSuffix = MUTABLE_BRANCH_SUFFIXES.find((suffix) =>
         templateVal.endsWith(suffix),
       );
@@ -461,14 +435,11 @@ export function runAzurePipelinesRules(
           createFinding({
             ruleId: "AZP-005",
             severity: "high",
-            title: "Template externo referenciado en una rama mutable",
             line: lineNumber,
             snippet: rawLine,
             owaspCicd: "CICD-SEC-3",
             cwe: "CWE-829",
-            message: `El template \`${unquote(kv.value)}\` apunta a una rama mutable, exponiendo el pipeline a modificaciones no revisadas.`,
-            remediation:
-              "Declara el repositorio en `resources.repositories` fijado a un tag inmutable (`refs/tags/vX.Y.Z`) o a un commit SHA específico.",
+            ...copy["AZP-005"].mutableTemplate(unquotedTemplate),
           }),
         );
       }
@@ -476,7 +447,8 @@ export function runAzurePipelinesRules(
     }
 
     if (inResourcesBlock && kv.key === "ref" && kv.value.length > 0) {
-      const refVal = unquote(kv.value).toLowerCase();
+      const unquotedRef = unquote(kv.value);
+      const refVal = unquotedRef.toLowerCase();
       const isMutableBranch =
         refVal === "main" ||
         refVal === "master" ||
@@ -488,21 +460,17 @@ export function runAzurePipelinesRules(
           createFinding({
             ruleId: "AZP-005",
             severity: "high",
-            title: "Repositorio de recursos apuntando a rama mutable",
             line: lineNumber,
             snippet: rawLine,
             owaspCicd: "CICD-SEC-3",
             cwe: "CWE-829",
-            message: `La referencia \`${unquote(kv.value)}\` apunta a una rama mutable en lugar de un tag inmutable o commit SHA.`,
-            remediation:
-              "Fija `ref:` a un tag firmado/inmutable (por ejemplo, `refs/tags/v1.4.0`) o a un commit SHA completo.",
+            ...copy["AZP-005"].mutableRepoRef(unquotedRef),
           }),
         );
       }
       continue;
     }
 
-    // Script / bash / pwsh step inspection (AZP-002, AZP-003, AZP-004)
     if (kv.key === "script" || kv.key === "bash" || kv.key === "pwsh") {
       if (isYamlBlockScalar(kv.value) || kv.value.length === 0) {
         inScriptBlock = true;
@@ -515,40 +483,31 @@ export function runAzurePipelinesRules(
 
   finalizeCheckoutCheck();
 
-  // AZP-006: Missing timeoutInMinutes
   if (!hasTimeoutInMinutes) {
     findings.push(
       createFinding({
         ruleId: "AZP-006",
         severity: "medium",
-        title: "Ausencia de timeoutInMinutes en el pipeline",
         line: firstJobLine ?? firstContentLine,
-        snippet: firstJobSnippet.length > 0 ? firstJobSnippet : firstContentSnippet,
+        snippet:
+          firstJobSnippet.length > 0 ? firstJobSnippet : firstContentSnippet,
         owaspCicd: "CICD-SEC-4",
         cwe: "CWE-754",
-        message:
-          "El pipeline no define `timeoutInMinutes`, permitiendo que jobs bloqueados consuman agentes por tiempo prolongado.",
-        remediation:
-          "Configura `timeoutInMinutes: 15` (o el límite apropiado para tu flujo) en cada job.",
+        ...copy["AZP-006"].missingTimeout,
       }),
     );
   }
 
-  // AZP-007: Missing explicit pool:
   if (!hasPool) {
     findings.push(
       createFinding({
         ruleId: "AZP-007",
         severity: "medium",
-        title: "Ausencia de bloque pool explícito",
         line: firstContentLine,
         snippet: firstContentSnippet,
         owaspCicd: "CICD-SEC-1",
         cwe: "CWE-269",
-        message:
-          "No se declaró un bloque `pool:` explícito, delegando la selección del agente al valor por defecto de la organización.",
-        remediation:
-          "Define explícitamente `pool: { vmImage: 'ubuntu-24.04' }` o un pool dedicado con controles de aprobación.",
+        ...copy["AZP-007"].missingPool,
       }),
     );
   }

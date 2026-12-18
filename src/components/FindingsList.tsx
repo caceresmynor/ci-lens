@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { getSuggestedPatch } from "../engine/patches";
+import { useI18n } from "../i18n/I18nContext";
 import {
   OWASP_CICD_NAMES,
   type AuditReport,
@@ -26,11 +27,10 @@ type SeverityFilter = "all" | "critical" | "high" | "medium" | "low";
 
 const SNIPPET_COLLAPSE_THRESHOLD = 160;
 
-const SEVERITY_META: Readonly<
+const SEVERITY_STYLES: Readonly<
   Record<
     FindingSeverity,
     {
-      readonly label: string;
       readonly badge: string;
       readonly printBadge: string;
       readonly border: string;
@@ -38,44 +38,45 @@ const SEVERITY_META: Readonly<
   >
 > = {
   critical: {
-    label: "Crítico",
-    badge: "border-red-500/45 bg-red-500/15 text-red-300",
+    badge: "border-rose-500/45 bg-rose-500/15 text-rose-300",
     printBadge: "print-badge-fail",
-    border: "border-l-red-400",
+    border: "border-l-[#f43f5e]",
   },
   high: {
-    label: "Alto",
     badge: "border-amber-500/45 bg-amber-500/15 text-amber-300",
     printBadge: "print-badge-warn",
-    border: "border-l-amber-400",
+    border: "border-l-[#f59e0b]",
   },
   medium: {
-    label: "Medio",
     badge: "border-yellow-500/35 bg-yellow-500/10 text-yellow-200",
     printBadge: "print-badge-warn",
     border: "border-l-yellow-300",
   },
   low: {
-    label: "Bajo",
-    badge: "border-white/15 bg-white/[0.06] text-[#c6cdd8]",
+    badge: "border-white/15 bg-white/[0.06] text-[#cbd5e1]",
     printBadge: "print-badge-info",
     border: "border-l-slate-400",
   },
   info: {
-    label: "Info",
     badge: "border-sky-500/35 bg-sky-500/10 text-sky-300",
     printBadge: "print-badge-info",
-    border: "border-l-sky-400",
+    border: "border-l-[#38bdf8]",
   },
 };
 
 function FindingItem({ finding }: { readonly finding: Finding }) {
+  const { locale, messages } = useI18n();
+  const fl = messages.findingsList;
   const [patchOpen, setPatchOpen] = useState(false);
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [snippetExpanded, setSnippetExpanded] = useState(false);
 
-  const meta = SEVERITY_META[finding.severity];
-  const patch = useMemo(() => getSuggestedPatch(finding), [finding]);
+  const style = SEVERITY_STYLES[finding.severity];
+  const severityLabel = messages.severities[finding.severity];
+  const patch = useMemo(
+    () => getSuggestedPatch(finding, locale),
+    [finding, locale],
+  );
 
   const isLongSnippet = finding.snippet.length > SNIPPET_COLLAPSE_THRESHOLD;
   const displayedSnippet =
@@ -97,11 +98,11 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
 
   return (
     <li
-      className={`print-surface print-avoid-break flex flex-col gap-3 rounded-xl border border-white/[0.08] border-l-2 bg-[#12161d] p-4 ${meta.border}`}
+      className={`print-surface print-avoid-break flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] border-l-2 bg-[var(--bg-surface)] p-4 ${style.border}`}
     >
       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
         <span
-          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-semibold uppercase ${meta.badge} ${meta.printBadge}`}
+          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-semibold uppercase ${style.badge} ${style.printBadge}`}
         >
           {finding.severity === "critical" ? (
             <AlertOctagon className="h-3 w-3" aria-hidden="true" />
@@ -110,15 +111,15 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
           ) : (
             <Info className="h-3 w-3" aria-hidden="true" />
           )}
-          {meta.label}
+          {severityLabel}
         </span>
 
-        <span className="print-badge-info rounded border border-white/10 bg-[#0c0e11] px-2 py-0.5 font-semibold text-[#edf0f5]">
+        <span className="print-badge-info rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-semibold text-[var(--text-primary)]">
           {finding.ruleId}
         </span>
 
-        <span className="print-badge-info rounded border border-white/10 bg-[#0c0e11] px-2 py-0.5 text-[#c6cdd8]">
-          Línea {finding.line}
+        <span className="print-badge-info rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[var(--text-secondary)]">
+          {fl.lineLabel(finding.line)}
         </span>
 
         <span
@@ -128,23 +129,23 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
           {finding.owaspCicd}
         </span>
 
-        <span className="print-badge-info rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[#9aa3b2]">
+        <span className="print-badge-info rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--text-secondary)]">
           {finding.cwe}
         </span>
       </div>
 
       <div className="flex flex-col gap-1">
-        <h3 className="print-text-primary text-sm font-semibold text-[#edf0f5]">
+        <h3 className="print-text-primary text-sm font-semibold text-[var(--text-primary)]">
           {finding.title}
         </h3>
-        <p className="print-text-muted text-xs leading-relaxed text-[#b2bac7]">
+        <p className="print-text-muted text-xs leading-relaxed text-[var(--text-secondary)]">
           {finding.message}
         </p>
       </div>
 
       {finding.snippet.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <pre className="print-code-box overflow-x-auto rounded-lg border border-white/[0.06] bg-[#0a0c0f] px-3 py-2 font-mono text-xs text-red-200/90 print:whitespace-pre-wrap print:break-all">
+          <pre className="print-code-box overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-xs text-rose-200/90 print:whitespace-pre-wrap print:break-all">
             <code className="no-print">
               {finding.line}: {displayedSnippet}
             </code>
@@ -159,7 +160,7 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
               onClick={() => setSnippetExpanded((prev) => !prev)}
               className="no-print self-start font-mono text-[11px] text-emerald-300 underline-offset-2 hover:underline"
             >
-              {snippetExpanded ? "Ocultar" : "Ver completo"}
+              {snippetExpanded ? fl.hideFullSnippet : fl.showFullSnippet}
             </button>
           )}
         </div>
@@ -172,7 +173,7 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
         />
         <p className="leading-relaxed">
           <span className="font-semibold text-emerald-300 print:text-emerald-900">
-            Remediación:{" "}
+            {fl.remediationPrefix}
           </span>
           {finding.remediation}
         </p>
@@ -183,30 +184,39 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
           type="button"
           onClick={() => setPatchOpen((prev) => !prev)}
           aria-expanded={patchOpen}
-          className="inline-flex w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#0e1218] px-3 py-2 font-mono text-xs text-[#dce3ee] transition-colors hover:border-emerald-500/35 hover:text-emerald-200"
+          className="inline-flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] transition-colors hover:border-emerald-500/35 hover:text-emerald-200"
         >
           <span className="inline-flex items-center gap-2">
-            <FileDiff className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            <span>Ver parche sugerido (diff)</span>
+            <FileDiff
+              className="h-3.5 w-3.5 text-emerald-400"
+              aria-hidden="true"
+            />
+            <span>{fl.viewSuggestedPatch}</span>
           </span>
           {patchOpen ? (
-            <ChevronUp className="h-4 w-4 text-[#9aa3b2]" aria-hidden="true" />
+            <ChevronUp
+              className="h-4 w-4 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
           ) : (
-            <ChevronDown className="h-4 w-4 text-[#9aa3b2]" aria-hidden="true" />
+            <ChevronDown
+              className="h-4 w-4 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
           )}
         </button>
 
         {patchOpen && (
-          <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#0a0c0f]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#141820] px-3 py-2">
-              <p className="text-[11px] leading-snug text-[#b2bac7]">
+          <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+              <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
                 {patch.summary}
               </p>
 
               <button
                 type="button"
                 onClick={() => void handleCopyPatch()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0c0e11] px-2.5 py-1 font-mono text-[11px] text-[#edf0f5] transition-colors hover:border-emerald-500/40 hover:text-emerald-200"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:border-emerald-500/40 hover:text-emerald-200"
               >
                 {copiedPatch ? (
                   <>
@@ -214,12 +224,12 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
                       className="h-3 w-3 text-emerald-400"
                       aria-hidden="true"
                     />
-                    <span className="text-emerald-300">Copiado</span>
+                    <span className="text-emerald-300">{fl.copied}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-3 w-3" aria-hidden="true" />
-                    <span>Copiar parche</span>
+                    <span>{fl.copyPatch}</span>
                   </>
                 )}
               </button>
@@ -229,10 +239,10 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
               {patch.lines.map((line, index) => {
                 const rowClass =
                   line.kind === "remove"
-                    ? "bg-red-500/12 text-red-200 print-diff-remove"
+                    ? "bg-rose-500/12 text-rose-200 print-diff-remove"
                     : line.kind === "add"
                       ? "bg-emerald-500/12 text-emerald-200 print-diff-add"
-                      : "text-[#8c95a6]";
+                      : "text-[var(--text-secondary)]";
                 const prefix =
                   line.kind === "remove"
                     ? "-"
@@ -258,6 +268,9 @@ function FindingItem({ finding }: { readonly finding: Finding }) {
 }
 
 export function FindingsList({ report }: FindingsListProps) {
+  const { messages } = useI18n();
+  const fl = messages.findingsList;
+  const sev = messages.severities;
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
 
   const filteredFindings = useMemo(() => {
@@ -278,23 +291,23 @@ export function FindingsList({ report }: FindingsListProps) {
     readonly label: string;
     readonly count: number;
   }[] = [
-    { key: "all", label: "Todos", count: report.findings.length },
-    { key: "critical", label: "Crítico", count: report.summary.critical },
-    { key: "high", label: "Alto", count: report.summary.high },
-    { key: "medium", label: "Medio", count: report.summary.medium },
-    { key: "low", label: "Bajo", count: report.summary.low },
+    { key: "all", label: fl.filterAll, count: report.findings.length },
+    { key: "critical", label: sev.critical, count: report.summary.critical },
+    { key: "high", label: sev.high, count: report.summary.high },
+    { key: "medium", label: sev.medium, count: report.summary.medium },
+    { key: "low", label: sev.low, count: report.summary.low },
   ];
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="print-text-primary font-mono text-xs font-semibold uppercase tracking-wider text-[#9aa3b2]">
-          Hallazgos detectados ({filteredFindings.length})
+        <h2 className="print-text-primary font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+          {fl.heading(filteredFindings.length)}
         </h2>
 
         <div
           role="group"
-          aria-label="Filtrar hallazgos por severidad"
+          aria-label={fl.filterAriaLabel}
           className="no-print flex flex-wrap items-center gap-1.5"
         >
           {filterOptions.map((option) => {
@@ -307,7 +320,7 @@ export function FindingsList({ report }: FindingsListProps) {
                 className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   active
                     ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                    : "border-white/[0.08] bg-[#12161d] text-[#9aa3b2] hover:border-white/20 hover:text-[#edf0f5]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <span>{option.label}</span>
@@ -321,8 +334,8 @@ export function FindingsList({ report }: FindingsListProps) {
       </div>
 
       {filteredFindings.length === 0 ? (
-        <div className="rounded-xl border border-white/[0.08] bg-[#12161d] p-4 text-xs text-[#9aa3b2]">
-          No hay hallazgos con la severidad seleccionada.
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--text-secondary)]">
+          {fl.emptyFilterMessage}
         </div>
       ) : (
         <ul className="flex flex-col gap-3">

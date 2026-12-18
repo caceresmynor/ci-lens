@@ -1,4 +1,5 @@
 import { getSuggestedPatch } from "../engine/patches";
+import { getMessages } from "../i18n";
 import {
   OWASP_CICD_NAMES,
   SERVICE_NAME,
@@ -6,6 +7,7 @@ import {
   type BuilderPlatform,
   type BuilderStack,
   type FindingSeverity,
+  type Locale,
   type PipelineTarget,
 } from "../shared/pipelineTypes";
 
@@ -71,12 +73,6 @@ export interface SarifLog {
   ];
 }
 
-const TARGET_LABELS: Readonly<Record<PipelineTarget, string>> = {
-  "github-actions": "GitHub Actions",
-  "azure-pipelines": "Azure Pipelines",
-  dockerfile: "Dockerfile",
-};
-
 const TARGET_DEFAULT_ARTIFACT_URIS: Readonly<Record<PipelineTarget, string>> = {
   "github-actions": ".github/workflows/ci.yml",
   "azure-pipelines": "azure-pipelines.yml",
@@ -114,7 +110,11 @@ function mapSeverityToSecurityScore(severity: FindingSeverity): string {
   }
 }
 
-export function buildSarifReport(report: AuditReport): SarifLog {
+export function buildSarifReport(
+  report: AuditReport,
+  locale: Locale = "es",
+): SarifLog {
+  const copy = getMessages(locale).exporters;
   const seenRuleIds = new Set<string>();
   const rules: SarifRuleDescriptor[] = [];
   const artifactUri = TARGET_DEFAULT_ARTIFACT_URIS[report.target];
@@ -147,7 +147,7 @@ export function buildSarifReport(report: AuditReport): SarifLog {
     ruleId: finding.ruleId,
     level: mapSeverityToSarifLevel(finding.severity),
     message: {
-      text: `${finding.title}. ${finding.message} Remediación: ${finding.remediation}`,
+      text: `${finding.title}. ${finding.message} ${copy.sarifRemediationLabel}: ${finding.remediation}`,
     },
     locations: [
       {
@@ -186,8 +186,11 @@ export function buildSarifReport(report: AuditReport): SarifLog {
   };
 }
 
-export function exportToSarif(report: AuditReport): string {
-  return JSON.stringify(buildSarifReport(report), null, 2);
+export function exportToSarif(
+  report: AuditReport,
+  locale: Locale = "es",
+): string {
+  return JSON.stringify(buildSarifReport(report, locale), null, 2);
 }
 
 export function exportToJson(report: AuditReport): string {
@@ -206,39 +209,44 @@ function sanitizeCodeFenceBody(text: string): string {
   return text.replace(/```/g, "`\u200B``");
 }
 
-export function exportToMarkdown(report: AuditReport): string {
+export function exportToMarkdown(
+  report: AuditReport,
+  locale: Locale = "es",
+): string {
+  const dict = getMessages(locale);
+  const copy = dict.exporters;
+  const sev = dict.severities;
+
   const lines: string[] = [
-    "# Reporte de Auditoría Shift-Left — ci-lens",
+    copy.mdTitle,
     "",
-    `- **Plataforma:** ${TARGET_LABELS[report.target]}`,
-    `- **Puntaje:** **${report.score}/100** (Calificación **${report.grade}**)`,
-    `- **Resumen:** ${report.summary.critical} Crítico · ${report.summary.high} Alto · ${report.summary.medium} Medio · ${report.summary.low} Bajo`,
-    `- **Líneas analizadas:** ${report.lineCount} (${report.byteSize} bytes UTF-8)`,
-    `- **Motor:** \`ci-lens v${report.engineVersion}\` (análisis estático local, Zero-Code-Retention)`,
+    `- **${copy.mdPlatform}:** ${dict.targets[report.target]}`,
+    `- **${copy.mdScore}:** **${report.score}/100** (${copy.mdGrade} **${report.grade}**)`,
+    `- **${copy.mdSummary}:** ${report.summary.critical} ${sev.critical} · ${report.summary.high} ${sev.high} · ${report.summary.medium} ${sev.medium} · ${report.summary.low} ${sev.low}`,
+    copy.mdLinesAnalyzed(report.lineCount, report.byteSize),
+    `- **Engine:** \`ci-lens v${report.engineVersion}\` (${copy.mdEngineNote})`,
     "",
   ];
 
   if (report.findings.length === 0) {
-    lines.push(
-      "## Resultado",
-      "",
-      "Sin hallazgos de seguridad detectados. La configuración cumple las reglas estáticas de endurecimiento.",
-      "",
-    );
+    lines.push(copy.mdResultHeading, "", copy.mdCleanResult, "");
     return lines.join("\n");
   }
 
+  const [hRule, hSev, hLine, hOwasp, hCwe, hFinding, hSnippet] =
+    copy.mdTableHeaders;
+
   lines.push(
-    "## Hallazgos detectados",
+    copy.mdFindingsHeading,
     "",
-    "| Regla | Severidad | Línea | OWASP CI/CD | CWE | Hallazgo | Extracto |",
+    `| ${hRule} | ${hSev} | ${hLine} | ${hOwasp} | ${hCwe} | ${hFinding} | ${hSnippet} |`,
     "| --- | --- | ---: | --- | --- | --- | --- |",
   );
 
   for (const finding of report.findings) {
     lines.push(
       `| ${escapeMarkdownTableCell(finding.ruleId)} | ${escapeMarkdownTableCell(
-        finding.severity.toUpperCase(),
+        sev[finding.severity].toUpperCase(),
       )} | ${finding.line} | ${escapeMarkdownTableCell(
         `${finding.owaspCicd} (${OWASP_CICD_NAMES[finding.owaspCicd]})`,
       )} | ${escapeMarkdownTableCell(finding.cwe)} | ${escapeMarkdownTableCell(
@@ -247,16 +255,16 @@ export function exportToMarkdown(report: AuditReport): string {
     );
   }
 
-  lines.push("", "## Parches sugeridos (`diff`)", "");
+  lines.push("", copy.mdPatchesHeading, "");
 
   for (const finding of report.findings) {
-    const patch = getSuggestedPatch(finding);
+    const patch = getSuggestedPatch(finding, locale);
     lines.push(
-      `### ${finding.ruleId} (Línea ${finding.line}) — ${finding.title}`,
+      `### ${finding.ruleId} (${copy.mdLineLabel} ${finding.line}) — ${finding.title}`,
       "",
-      `- **Severidad:** \`${finding.severity}\` · **OWASP:** \`${finding.owaspCicd}\` · **CWE:** \`${finding.cwe}\``,
-      `- **Detalle:** ${finding.message}`,
-      `- **Remediación:** ${patch.summary}`,
+      `- **${copy.mdSeverityLabel}:** \`${finding.severity}\` · **OWASP:** \`${finding.owaspCicd}\` · **CWE:** \`${finding.cwe}\``,
+      `- **${copy.mdDetailLabel}:** ${finding.message}`,
+      `- **${copy.mdRemediationLabel}:** ${patch.summary}`,
       "",
       "```diff",
       sanitizeCodeFenceBody(patch.unifiedDiff),
@@ -284,7 +292,6 @@ export function sanitizeCsvCell(value: string | number): string {
     return `'${raw}`;
   }
 
-  // Linear scan skipping leading whitespace and ASCII control characters
   let idx = 0;
   while (idx < raw.length) {
     const code = raw.charCodeAt(idx);
@@ -317,19 +324,11 @@ export function escapeCsvField(value: string | number): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export function exportToCsv(report: AuditReport): string {
-  const headers = [
-    "ruleId",
-    "severity",
-    "line",
-    "owaspCicd",
-    "cwe",
-    "title",
-    "snippet",
-    "message",
-    "remediation",
-  ];
-
+export function exportToCsv(
+  report: AuditReport,
+  locale: Locale = "en",
+): string {
+  const headers = getMessages(locale).exporters.csvHeaders;
   const rows: string[] = [headers.join(",")];
 
   for (const finding of report.findings) {

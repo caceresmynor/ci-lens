@@ -27,7 +27,7 @@ function createReportWithFindings(
     grade: "F",
     lineCount: 40,
     byteSize: 1024,
-    engineVersion: "1.0.0",
+    engineVersion: "1.1.0",
     summary: { critical: 1, high: 1, medium: 1, low: 1, info: 0 },
     findings: [
       {
@@ -104,7 +104,7 @@ describe("SARIF 2.1.0 exporter", () => {
 
     const run = built.runs[0];
     expect(run.tool.driver.name).toBe("ci-lens");
-    expect(run.tool.driver.version).toBe("1.0.0");
+    expect(run.tool.driver.version).toBe("1.1.0");
     expect(run.tool.driver.rules.length).toBeGreaterThan(0);
     expect(run.results).toHaveLength(audit.report.findings.length);
 
@@ -232,7 +232,7 @@ describe("Markdown & JSON exporters", () => {
 
     expect(parsed).toEqual(report);
     expect(json).not.toContain('"content"');
-    expect(json).toContain('"engineVersion": "1.0.0"');
+    expect(json).toContain('"engineVersion": "1.1.0"');
   });
 
   it("builds expected builder download filenames per platform and stack", () => {
