@@ -9,12 +9,12 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import {
   OWASP_CICD_NAMES,
   type AuditGrade,
   type AuditReport,
   type OwaspCicdRisk,
-  type PipelineTarget,
 } from "../shared/pipelineTypes";
 import {
   downloadTextFile,
@@ -29,12 +29,6 @@ interface ScoreCardProps {
   readonly report: AuditReport;
 }
 
-const TARGET_LABELS: Readonly<Record<PipelineTarget, string>> = {
-  "github-actions": "GitHub Actions",
-  "azure-pipelines": "Azure Pipelines",
-  dockerfile: "Dockerfile",
-};
-
 function getGradeStyles(grade: AuditGrade): {
   readonly badge: string;
   readonly printBadge: string;
@@ -45,7 +39,7 @@ function getGradeStyles(grade: AuditGrade): {
     return {
       badge: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
       printBadge: "print-badge-pass",
-      bar: "bg-emerald-400",
+      bar: "bg-[#10b981]",
       scoreText: "text-emerald-300",
     };
   }
@@ -53,20 +47,25 @@ function getGradeStyles(grade: AuditGrade): {
     return {
       badge: "border-amber-500/40 bg-amber-500/15 text-amber-300",
       printBadge: "print-badge-warn",
-      bar: "bg-amber-400",
+      bar: "bg-[#f59e0b]",
       scoreText: "text-amber-300",
     };
   }
   return {
-    badge: "border-red-500/40 bg-red-500/15 text-red-300",
+    badge: "border-rose-500/40 bg-rose-500/15 text-rose-300",
     printBadge: "print-badge-fail",
-    bar: "bg-red-400",
-    scoreText: "text-red-300",
+    bar: "bg-[#f43f5e]",
+    scoreText: "text-rose-300",
   };
 }
 
 export function ScoreCard({ report }: ScoreCardProps) {
+  const { locale, messages } = useI18n();
+  const sc = messages.scoreCard;
+  const sev = messages.severities;
+  const targetName = messages.targets[report.target];
   const styles = getGradeStyles(report.grade);
+
   const owaspSet = new Set<OwaspCicdRisk>();
   for (const finding of report.findings) {
     owaspSet.add(finding.owaspCicd);
@@ -76,7 +75,7 @@ export function ScoreCard({ report }: ScoreCardProps) {
   function handleExportSarif(): void {
     downloadTextFile(
       getReportExportFilename(report.target, "sarif"),
-      exportToSarif(report),
+      exportToSarif(report, locale),
       "application/sarif+json;charset=utf-8",
     );
   }
@@ -84,7 +83,7 @@ export function ScoreCard({ report }: ScoreCardProps) {
   function handleExportMarkdown(): void {
     downloadTextFile(
       getReportExportFilename(report.target, "md"),
-      exportToMarkdown(report),
+      exportToMarkdown(report, locale),
       "text/markdown;charset=utf-8",
     );
   }
@@ -100,7 +99,7 @@ export function ScoreCard({ report }: ScoreCardProps) {
   function handleExportCsv(): void {
     downloadTextFile(
       getReportExportFilename(report.target, "csv"),
-      exportToCsv(report),
+      exportToCsv(report, locale),
       "text/csv;charset=utf-8",
     );
   }
@@ -110,12 +109,12 @@ export function ScoreCard({ report }: ScoreCardProps) {
   }
 
   return (
-    <div className="print-surface print-avoid-break flex flex-col gap-4 rounded-xl border border-white/[0.08] bg-[#12161d] p-4 sm:p-5">
+    <div className="print-surface print-avoid-break flex flex-col gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3.5">
           <div
             className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border font-mono text-2xl font-bold ${styles.badge} ${styles.printBadge}`}
-            aria-label={`Calificación ${report.grade}`}
+            aria-label={sc.gradeAriaLabel(report.grade)}
           >
             {report.grade}
           </div>
@@ -127,58 +126,60 @@ export function ScoreCard({ report }: ScoreCardProps) {
               >
                 {report.score}
               </span>
-              <span className="print-text-muted font-mono text-xs text-[#7c8594]">
+              <span className="print-text-muted font-mono text-xs text-[var(--text-muted)]">
                 / 100
               </span>
-              <span className="print-badge-info rounded-md border border-white/10 bg-[#0d1015] px-2 py-0.5 font-mono text-[11px] text-[#edf0f5]">
-                {TARGET_LABELS[report.target]}
+              <span className="print-badge-info rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                {targetName}
               </span>
             </div>
 
-            <div className="print-text-muted flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#9aa3b2]">
+            <div className="print-text-muted flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-secondary)]">
               <span>
                 {report.findings.length}{" "}
-                {report.findings.length === 1 ? "hallazgo" : "hallazgos"}
+                {report.findings.length === 1
+                  ? sc.findingSingular
+                  : sc.findingPlural}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{report.lineCount} líneas analizadas</span>
+              <span>{sc.linesAnalyzed(report.lineCount)}</span>
               <span aria-hidden="true">·</span>
-              <span>motor v{report.engineVersion}</span>
+              <span>{sc.engineLabel(report.engineVersion)}</span>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-4 gap-2 sm:w-auto">
-          <div className="print-badge-fail flex flex-col items-center rounded-lg border border-red-500/25 bg-red-500/[0.08] px-3 py-1.5">
-            <span className="font-mono text-sm font-bold text-red-300 print:text-red-900">
+          <div className="print-badge-fail flex flex-col items-center rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2.5 py-1.5 sm:px-3">
+            <span className="font-mono text-sm font-bold text-rose-300 print:text-red-900">
               {report.summary.critical}
             </span>
-            <span className="font-mono text-[10px] uppercase text-red-200/80 print:text-red-800">
-              Crítico
+            <span className="font-mono text-[10px] uppercase text-rose-200/80 print:text-red-800">
+              {sev.critical}
             </span>
           </div>
-          <div className="print-badge-warn flex flex-col items-center rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 py-1.5">
+          <div className="print-badge-warn flex flex-col items-center rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-1.5 sm:px-3">
             <span className="font-mono text-sm font-bold text-amber-300 print:text-amber-900">
               {report.summary.high}
             </span>
             <span className="font-mono text-[10px] uppercase text-amber-200/80 print:text-amber-800">
-              Alto
+              {sev.high}
             </span>
           </div>
-          <div className="print-badge-warn flex flex-col items-center rounded-lg border border-yellow-500/25 bg-yellow-500/[0.06] px-3 py-1.5">
+          <div className="print-badge-warn flex flex-col items-center rounded-lg border border-yellow-500/25 bg-yellow-500/[0.06] px-2.5 py-1.5 sm:px-3">
             <span className="font-mono text-sm font-bold text-yellow-200 print:text-amber-900">
               {report.summary.medium}
             </span>
             <span className="font-mono text-[10px] uppercase text-yellow-200/75 print:text-amber-800">
-              Medio
+              {sev.medium}
             </span>
           </div>
-          <div className="print-badge-info flex flex-col items-center rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5">
-            <span className="font-mono text-sm font-bold text-[#c6cdd8] print:text-gray-800">
+          <div className="print-badge-info flex flex-col items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 sm:px-3">
+            <span className="font-mono text-sm font-bold text-[var(--text-primary)] print:text-gray-800">
               {report.summary.low}
             </span>
-            <span className="font-mono text-[10px] uppercase text-[#9aa3b2] print:text-gray-700">
-              Bajo
+            <span className="font-mono text-[10px] uppercase text-[var(--text-secondary)] print:text-gray-700">
+              {sev.low}
             </span>
           </div>
         </div>
@@ -190,7 +191,7 @@ export function ScoreCard({ report }: ScoreCardProps) {
         aria-valuenow={report.score}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label="Puntaje de seguridad CI/CD"
+        aria-label={sc.progressAriaLabel}
       >
         <div
           className={`h-full rounded-full transition-all duration-300 ${styles.bar}`}
@@ -199,13 +200,13 @@ export function ScoreCard({ report }: ScoreCardProps) {
       </div>
 
       {activeOwasp.length > 0 ? (
-        <div className="flex flex-col gap-2 border-t border-white/[0.08] pt-3 print:border-gray-300">
-          <span className="print-text-muted inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[#9aa3b2]">
+        <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-3 print:border-gray-300">
+          <span className="print-text-muted inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
             <ShieldAlert
               className="h-3.5 w-3.5 text-amber-400 print:text-amber-700"
               aria-hidden="true"
             />
-            Categorías OWASP Top 10 CI/CD activadas
+            {sc.owaspActivatedTitle}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {activeOwasp.map((risk) => (
@@ -228,10 +229,7 @@ export function ScoreCard({ report }: ScoreCardProps) {
             className="h-4 w-4 shrink-0 text-emerald-400 print:text-emerald-700"
             aria-hidden="true"
           />
-          <span>
-            Sin hallazgos detectados. La configuración cumple las reglas
-            estáticas de endurecimiento para {TARGET_LABELS[report.target]}.
-          </span>
+          <span>{sc.cleanReportMessage(targetName)}</span>
           <CheckCircle2
             className="ml-auto hidden h-4 w-4 shrink-0 text-emerald-400 sm:block"
             aria-hidden="true"
@@ -239,17 +237,20 @@ export function ScoreCard({ report }: ScoreCardProps) {
         </div>
       )}
 
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
-        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[#9aa3b2]">
-          <Download className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-          Exportar reporte
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+          <Download
+            className="h-3.5 w-3.5 text-emerald-400"
+            aria-hidden="true"
+          />
+          {sc.exportReportLabel}
         </span>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={handleExportSarif}
-            title="SARIF 2.1.0 para GitHub Code Scanning o Azure DevOps Advanced Security"
+            title={sc.sarifTitle}
             className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20"
           >
             <FileCode className="h-3.5 w-3.5" aria-hidden="true" />
@@ -259,31 +260,37 @@ export function ScoreCard({ report }: ScoreCardProps) {
           <button
             type="button"
             onClick={handleExportMarkdown}
-            title="Informe Markdown listo para Pull Requests o Jira"
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0d1015] px-2.5 py-1 font-mono text-[11px] text-[#edf0f5] transition-colors hover:border-white/25 hover:bg-white/[0.04]"
+            title={sc.markdownTitle}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:border-[var(--border-hover)]"
           >
-            <FileText className="h-3.5 w-3.5 text-[#9aa3b2]" aria-hidden="true" />
+            <FileText
+              className="h-3.5 w-3.5 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
             <span>Markdown</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportJson}
-            title="Reporte estructurado JSON sin código fuente del usuario"
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0d1015] px-2.5 py-1 font-mono text-[11px] text-[#edf0f5] transition-colors hover:border-white/25 hover:bg-white/[0.04]"
+            title={sc.jsonTitle}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:border-[var(--border-hover)]"
           >
-            <FileJson className="h-3.5 w-3.5 text-[#9aa3b2]" aria-hidden="true" />
+            <FileJson
+              className="h-3.5 w-3.5 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
             <span>JSON</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportCsv}
-            title="CSV compatible con Excel con protección anti-Formula Injection (CWE-1236)"
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0d1015] px-2.5 py-1 font-mono text-[11px] text-[#edf0f5] transition-colors hover:border-white/25 hover:bg-white/[0.04]"
+            title={sc.csvTitle}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:border-[var(--border-hover)]"
           >
             <FileSpreadsheet
-              className="h-3.5 w-3.5 text-[#9aa3b2]"
+              className="h-3.5 w-3.5 text-[var(--text-secondary)]"
               aria-hidden="true"
             />
             <span>CSV</span>
@@ -292,10 +299,13 @@ export function ScoreCard({ report }: ScoreCardProps) {
           <button
             type="button"
             onClick={handleExportPdf}
-            title="Abrir vista ejecutiva de impresión para guardar como PDF"
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0d1015] px-2.5 py-1 font-mono text-[11px] text-[#edf0f5] transition-colors hover:border-white/25 hover:bg-white/[0.04]"
+            title={sc.pdfTitle}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-primary)] transition-colors hover:border-[var(--border-hover)]"
           >
-            <Printer className="h-3.5 w-3.5 text-[#9aa3b2]" aria-hidden="true" />
+            <Printer
+              className="h-3.5 w-3.5 text-[var(--text-secondary)]"
+              aria-hidden="true"
+            />
             <span>PDF</span>
           </button>
         </div>

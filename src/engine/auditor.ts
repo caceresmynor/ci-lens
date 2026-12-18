@@ -1,7 +1,9 @@
+import { getMessages } from "../i18n";
 import {
   SERVICE_VERSION,
   type AuditReport,
   type Finding,
+  type Locale,
   type PipelineTarget,
 } from "../shared/pipelineTypes";
 import {
@@ -40,22 +42,30 @@ export type AuditPipelineResult =
 function runRulesForTarget(
   target: PipelineTarget,
   normalizedContent: string,
+  locale: Locale,
 ): readonly Finding[] {
   switch (target) {
     case "github-actions":
-      return runGitHubActionsRules(normalizedContent);
+      return runGitHubActionsRules(normalizedContent, locale);
     case "azure-pipelines":
-      return runAzurePipelinesRules(normalizedContent);
+      return runAzurePipelinesRules(normalizedContent, locale);
     case "dockerfile":
-      return runDockerfileRules(normalizedContent);
+      return runDockerfileRules(normalizedContent, locale);
   }
 }
 
 export function auditPipeline(input: {
   readonly content: string;
   readonly target?: PipelineTarget;
+  readonly locale?: Locale;
 }): AuditPipelineResult {
-  const guarded = guardPipelineInput(input);
+  const locale: Locale = input.locale ?? "es";
+  const guarded = guardPipelineInput(
+    input.target !== undefined
+      ? { content: input.content, target: input.target }
+      : { content: input.content },
+    locale,
+  );
   if (!guarded.ok) {
     return {
       ok: false,
@@ -70,14 +80,17 @@ export function auditPipeline(input: {
     return {
       ok: false,
       code: "UNRECOGNIZED_FORMAT",
-      message:
-        "No se pudo detectar automáticamente si el archivo es GitHub Actions, Azure Pipelines o Dockerfile. Selecciona la plataforma manualmente para auditarlo.",
+      message: getMessages(locale).auditor.unrecognizedFormatMessage,
       byteSize: guarded.byteSize,
       lineCount: guarded.lineCount,
     };
   }
 
-  const rawFindings = runRulesForTarget(guarded.target, guarded.content);
+  const rawFindings = runRulesForTarget(
+    guarded.target,
+    guarded.content,
+    locale,
+  );
   const findings = sortFindingsDeterministically(rawFindings);
   const score = calculateScore(findings);
   const grade = mapScoreToGrade(score);

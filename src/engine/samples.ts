@@ -143,3 +143,25 @@ export function getSampleByTarget(
 ): PipelineSample | undefined {
   return VULNERABLE_SAMPLES.find((sample) => sample.target === target);
 }
+
+export function getLocalizedSamples(
+  locale: import("../shared/pipelineTypes").Locale,
+  messages: import("../i18n").UiMessages,
+): readonly PipelineSample[] {
+  if (locale === "es") {
+    return VULNERABLE_SAMPLES;
+  }
+  return VULNERABLE_SAMPLES.map((sample) => {
+    const key = sample.id as keyof typeof messages.samples.items;
+    const translated = messages.samples.items[key];
+    if (translated === undefined) {
+      return sample;
+    }
+    return {
+      ...sample,
+      label: translated.label,
+      description: translated.description,
+      highlightedRisks: translated.highlightedRisks,
+    };
+  });
+}

@@ -2,19 +2,20 @@
 
 Estudio interactivo *Shift-Left* de pipelines CI/CD seguros por diseño (**Constructor + Auditor estático**) para **GitHub Actions**, **Azure Pipelines YAML** y **Dockerfiles**, desplegado en **Cloudflare Workers** (Static Assets + Hono) con **cero dependencias de red saliente** y política estricta **Zero PII / Zero-Code-Retention**.
 
-> **Versión actual:** **`v1.0.0`** — Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE, Constructor interactivo endurecido (2 plataformas × 4 stacks × 7 *security gates*), parches `diff` accionables para las 22 reglas, 5 formatos de exportación segura con 0 dependencias (SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF) y telemetría agregada opcional **Zero-PII / Zero-Code-Retention** en **Cloudflare D1** con panel de **Pulso comunitario**.
+> **Versión actual:** **`v1.1.0`** — Soporte bilingüe completo **Español / Inglés (`ES / EN`)** con 0 dependencias y detección automática del navegador, identidad visual formalizada (*Suite Contract* dark-first + PDF claro), motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE, Constructor interactivo endurecido (2 plataformas × 4 stacks × 7 *security gates*), parches `diff` accionables, 5 formatos de exportación segura (SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF) y telemetría agregada opcional **Zero-PII / Zero-Code-Retention** en **Cloudflare D1**.
 
 ---
 
 ## Arquitectura
 
-Todo el análisis estático, la generación de parches `diff`, la construcción de pipelines y la exportación de reportes se ejecutan íntegramente en memoria con TypeScript puro (0 ms de red). Opcionalmente, cuando el binding `AUDIT_DB` de Cloudflare D1 está aprovisionado, el cliente envía únicamente métricas numéricas y categorías cerradas (sin código fuente ni PII) para alimentar el panel de **Pulso comunitario**.
+Todo el análisis estático, la internacionalización (`ES / EN`), la generación de parches `diff`, la construcción de pipelines y la exportación de reportes se ejecutan íntegramente en memoria con TypeScript puro (0 ms de red). Opcionalmente, cuando el binding `AUDIT_DB` de Cloudflare D1 está aprovisionado, el cliente envía únicamente métricas numéricas y categorías cerradas (sin código fuente ni PII) para alimentar el panel de **Pulso comunitario / Community Pulse**.
 
 ```mermaid
 flowchart TD
-    User["Desarrollador / Equipo DevSecOps"] -->|"YAML / Dockerfile (solo en memoria)"| UI["SPA React + Vite + Tailwind CSS"]
+    User["Desarrollador / Equipo DevSecOps"] -->|"YAML / Dockerfile (solo en memoria)"| UI["SPA React + Vite + Tailwind CSS\nSuite Contract UI · ES | EN"]
 
-    subgraph Browser["Navegador (Ejecución local, cero persistencia)"]
+    subgraph Browser["Navegador (Ejecución local, cero persistencia de código)"]
+        UI <--> I18n["src/i18n/\nDiccionarios tipados ES/EN (0 deps)\n22 reglas + parches + UI + exportadores"]
         UI --> Guard["src/engine/inputGuard.ts\nZod + Máx. 64 KB / 1500 líneas\nDetector de formato"]
         Guard --> Auditor["src/engine/auditor.ts\n22 reglas lineales O(n)\n+ scoring.ts (0–100 / A+–F)"]
         Auditor --> Patches["src/engine/patches.ts\nParches unified diff (22 reglas)"]
@@ -27,7 +28,7 @@ flowchart TD
     subgraph Edge["Cloudflare Edge (WAF + Workers Static Assets + Hono)"]
         WAF["Cloudflare WAF\nRate Limiting sobre /api/telemetry"]
         Assets["Static Assets + public/_headers\nCSP estricta, DENY, nosniff"]
-        Worker["src/worker/index.ts (Hono v1.0.0)\nGET /api/health\nPOST /api/telemetry (Zod .strict(), <=2 KB)\nGET /api/stats"]
+        Worker["src/worker/index.ts (Hono v1.1.0)\nGET /api/health\nPOST /api/telemetry (Zod .strict(), <=2 KB)\nGET /api/stats"]
         SecMW["securityHeaders middleware"]
         D1[("Cloudflare D1 opcional\nAUDIT_DB · ci_telemetry\nSolo métricas numéricas y enums cerrados")]
         WAF --> Assets
@@ -43,10 +44,17 @@ flowchart TD
 
 ### Stack técnico
 
-- **Frontend:** Vite + React 19 + TypeScript estricto + Tailwind CSS v4 + Lucide React
+- **Frontend:** Vite + React 19 + TypeScript estricto + Tailwind CSS v4 + Lucide React + i18n tipado `ES / EN` (0 deps)
 - **Edge & Empaquetado:** Cloudflare Workers (Static Assets) + Hono + `@cloudflare/vite-plugin` + Wrangler + Cloudflare D1 (opcional)
 - **Validación y pruebas:** Zod v4 + Vitest
-- **Política de código:** Cero `any`, cero `@ts-ignore`, cero `@ts-expect-error`, cero `dangerouslySetInnerHTML`, cero librerías externas de exportación y cero llamadas HTTP salientes
+- **Política de código:** Cero `any`, cero `@ts-ignore`, cero `@ts-expect-error`, cero `dangerouslySetInnerHTML`, cero librerías externas de exportación/i18n y cero llamadas HTTP salientes
+
+---
+
+## Soporte Bilingüe (`ES / EN`) e Identidad Visual (`v1.1.0`)
+
+- **Bilingüe de punta a punta (`src/i18n/`):** Selector instantáneo **`ES | EN`** en la cabecera con detección automática (`localStorage.getItem('ci-lens-lang')` con respaldo en `navigator.language`: `es*` → `es`, resto → `en`) y sincronización de `<html lang>` y `<title>`. Traduce en tiempo real toda la interfaz, los títulos/mensajes/remediaciones de las **22 reglas**, los **22 parches `diff`** (conservando intactos `ruleId`, `CICD-SEC-*` y `CWE-*`), los comentarios descriptivos del YAML generado en el **Constructor** y los reportes exportados (**SARIF 2.1.0**, **Markdown**, **CSV** y **PDF**).
+- **Identidad visual formalizada (*Suite Contract*):** Diseño *dark-first* (sin interruptor de tema claro/oscuro, manteniendo `@media print` claro para PDF) gobernado por tokens CSS compartidos en `:root` (`--bg-canvas: #090d0f`, `--bg-surface: #0f1519`, `--bg-elevated: #0b1013`, `--border-subtle: #1e2930`, `--border-hover: #2d3d47`, `--text-primary: #f1f5f9`, `--text-secondary: #94a3b8`, `--text-muted: #64748b`, `--accent-primary: #10b981`, `--accent-hover: #059669`, `--accent-warn: #f59e0b`, `--accent-danger: #f43f5e`, `--accent-info: #38bdf8`), cabecera responsiva desde `360 px` y pie de ecosistema conectado con [`header-lens`](https://header-lens.caceresmynor.workers.dev).
 
 ---
 
@@ -217,7 +225,13 @@ ci-lens/
 │   └── favicon.svg
 ├── src/
 │   ├── shared/
-│   │   └── pipelineTypes.ts            # Contratos tipados (targets, stacks, gates, 22 reglas, telemetría)
+│   │   └── pipelineTypes.ts            # Contratos tipados (targets, stacks, gates, 22 reglas, Locale, telemetría)
+│   ├── i18n/
+│   │   ├── messages.ts                 # Diccionarios de interfaz ES / EN estrictamente tipados
+│   │   ├── ruleTranslations.ts         # Traducciones ES / EN de las 22 reglas y 22 parches diff
+│   │   ├── I18nContext.tsx             # Contexto React + sincronización de <html lang> y <title>
+│   │   ├── index.ts                    # Detección navigator.language + persistencia ci-lens-lang
+│   │   └── i18n.test.ts                # Suite Vitest de paridad bilingüe y autoconsistencia
 │   ├── engine/
 │   │   ├── rules/
 │   │   │   ├── ruleHelpers.ts          # Utilidades lineales anti-ReDoS y redacción de secretos
@@ -228,17 +242,17 @@ ci-lens/
 │   │   ├── scoring.ts                  # Puntaje determinístico 0–100 y calificación A+–F
 │   │   ├── auditor.ts                  # Orquestador estático en memoria
 │   │   ├── patches.ts                  # Generador de parches unified diff para las 22 reglas
-│   │   ├── builder.ts                  # Constructor endurecido (GitHub Actions & Azure Pipelines)
+│   │   ├── builder.ts                  # Constructor endurecido bilingüe (GitHub Actions & Azure Pipelines)
 │   │   ├── samples.ts                  # 3 plantillas vulnerables precargadas
 │   │   └── *.test.ts                   # Suites Vitest del motor
 │   ├── utils/
-│   │   ├── exporters.ts                # Exportadores 0-deps (SARIF 2.1.0, MD, JSON, CSV anti-CWE-1236)
+│   │   ├── exporters.ts                # Exportadores 0-deps bilingües (SARIF 2.1.0, MD, JSON, CSV anti-CWE-1236)
 │   │   └── exporters.test.ts
 │   ├── components/
 │   │   ├── ScoreCard.tsx               # Puntaje, OWASP CI/CD y barra de exportación (5 formatos)
 │   │   ├── FindingsList.tsx            # Hallazgos filtrables, snippets colapsables y parches diff
 │   │   ├── BuilderPanel.tsx            # Constructor interactivo, auditoría en vivo y descarga
-│   │   └── TelemetryCard.tsx           # Panel Pulso comunitario (solo visible si D1 activo y >0 eventos)
+│   │   └── TelemetryCard.tsx           # Panel Pulso comunitario / Community Pulse
 │   ├── worker/
 │   │   ├── middleware/
 │   │   │   └── securityHeaders.ts      # Cabeceras defensivas para /api/*
@@ -248,13 +262,13 @@ ci-lens/
 │   │   ├── env.ts                      # Binding opcional AUDIT_DB?: D1Database
 │   │   ├── index.ts                    # API Hono (/api/health, /api/telemetry, /api/stats)
 │   │   └── index.test.ts
-│   ├── App.tsx                         # Shell móvil-primero (Auditor + Constructor + Pulso comunitario)
-│   ├── index.css                       # Tailwind v4 + hoja ejecutiva @media print
+│   ├── App.tsx                         # Shell Suite Contract (ES | EN + Auditor + Constructor + Footer)
+│   ├── index.css                       # Tokens CSS Suite Contract (:root) + Tailwind v4 + @media print
 │   └── main.tsx
-├── AGENTS.md                           # Reglas de ingeniería y seguridad Shift-Left (v1.0.0)
+├── AGENTS.md                           # Reglas de ingeniería, seguridad y Suite Contract (v1.1.0)
 ├── vite.config.ts
 ├── vitest.config.ts
-└── wrangler.jsonc                      # Configuración Cloudflare Workers + Static Assets + plantilla D1
+└── wrangler.jsonc                      # Configuración Cloudflare Workers + Static Assets + D1
 ```
 
 ---
@@ -280,9 +294,10 @@ npx wrangler deploy --dry-run
 
 ---
 
-## Historial de fases (`v1.0.0`)
+## Historial de versiones (`v1.1.0`)
 
 - **Fase 1 (`v0.1.0`):** Base del proyecto, contratos tipados, guardia defensiva (`64 KB` / `1500` líneas), 3 plantillas vulnerables, `/api/health`, UI base móvil-primero y CI endurecido.
 - **Fase 2 (`v0.2.0`):** Motor determinístico de 22 reglas OWASP Top 10 CI/CD + CWE (`0–100`, `A+`–`F`) y Constructor interactivo en vivo autoconsistente (`100/100 A+`).
 - **Fase 3 (`v0.3.0`):** Parches `diff` accionables para las 22 reglas, descarga directa del Constructor y 5 formatos de exportación segura con 0 dependencias (SARIF 2.1.0, Markdown, JSON, CSV anti-CWE-1236 y PDF).
 - **Fase 4 (`v1.0.0`):** Telemetría agregada estrictamente anónima Zero-PII / Zero-Code-Retention en Cloudflare D1 (`POST /api/telemetry`, `GET /api/stats`), degradación elegante sin binding y panel de **Pulso comunitario**.
+- **Release `v1.1.0`:** Identidad visual formalizada (*Suite Contract* `:root` tokens dark-first, header móvil desde `360 px` y footer de ecosistema con `header-lens`) y soporte bilingüe completo **Español / Inglés (`ES / EN`)** con 0 dependencias en UI, 22 reglas, 22 parches `diff`, Constructor y exportadores.

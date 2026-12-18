@@ -5,12 +5,28 @@
   --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
+:root {
+  --bg-canvas: #090d0f;
+  --bg-surface: #0f1519;
+  --bg-elevated: #0b1013;
+  --border-subtle: #1e2930;
+  --border-hover: #2d3d47;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent-primary: #10b981;
+  --accent-hover: #059669;
+  --accent-warn: #f59e0b;
+  --accent-danger: #f43f5e;
+  --accent-info: #38bdf8;
+}
+
 @layer base {
   html,
   body {
     min-height: 100%;
-    background-color: #0c0e11;
-    color: #edf0f5;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: var(--font-sans);
   }
 }

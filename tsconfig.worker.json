@@ -18,5 +18,12 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src/worker", "src/shared", "src/engine"]
+  "include": [
+    "src/worker",
+    "src/shared",
+    "src/engine",
+    "src/i18n/index.ts",
+    "src/i18n/messages.ts",
+    "src/i18n/ruleTranslations.ts"
+  ]
 }

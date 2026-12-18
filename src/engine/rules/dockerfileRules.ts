@@ -1,4 +1,5 @@
-import type { Finding } from "../../shared/pipelineTypes";
+import { RULE_COPY } from "../../i18n";
+import type { Finding, Locale } from "../../shared/pipelineTypes";
 import {
   createFinding,
   findWordIndex,
@@ -14,7 +15,9 @@ interface ParsedInstruction {
   readonly args: string;
 }
 
-function parseDockerfileInstruction(trimmedLine: string): ParsedInstruction | null {
+function parseDockerfileInstruction(
+  trimmedLine: string,
+): ParsedInstruction | null {
   let end = 0;
   while (end < trimmedLine.length) {
     const code = trimmedLine.charCodeAt(end);
@@ -37,7 +40,10 @@ function parseDockerfileInstruction(trimmedLine: string): ParsedInstruction | nu
   };
 }
 
-function parseFromImage(args: string): { image: string; stageAlias: string | null } {
+function parseFromImage(args: string): {
+  image: string;
+  stageAlias: string | null;
+} {
   const tokens = args.split(/\s+/).filter((token) => token.length > 0);
   let idx = 0;
   while (idx < tokens.length && (tokens[idx]?.startsWith("--") ?? false)) {
@@ -73,8 +79,13 @@ function hasPinnedTagOrDigest(image: string): boolean {
 
 function parseEnvOrArgEntries(
   args: string,
-): readonly { readonly key: string; readonly value: string; readonly hasExplicitValue: boolean }[] {
-  const entries: { key: string; value: string; hasExplicitValue: boolean }[] = [];
+): readonly {
+  readonly key: string;
+  readonly value: string;
+  readonly hasExplicitValue: boolean;
+}[] {
+  const entries: { key: string; value: string; hasExplicitValue: boolean }[] =
+    [];
   if (args.includes("=")) {
     const parts = args.split(/\s+/).filter((p) => p.length > 0);
     for (const part of parts) {
@@ -126,13 +137,14 @@ function hasSudoUsage(line: string): boolean {
 
 export function runDockerfileRules(
   normalizedContent: string,
+  locale: Locale = "es",
 ): readonly Finding[] {
+  const copy = RULE_COPY[locale];
   const lines = normalizedContent.split("\n");
   const findings: Finding[] = [];
 
   const declaredStages = new Set<string>();
 
-  // Track final stage state for DOC-002 (non-root USER) and DOC-007 (HEALTHCHECK)
   let lastFromLine = 1;
   let lastFromSnippet = "";
   let finalStageUser: {
@@ -159,22 +171,18 @@ export function runDockerfileRules(
 
     if (inRunContinuation) {
       if (hasRemotePipeExecution(trimmed) || hasSudoUsage(trimmed)) {
+        const text = hasSudoUsage(trimmed)
+          ? copy["DOC-005"].sudoContinuation
+          : copy["DOC-005"].pipeContinuation;
         findings.push(
           createFinding({
             ruleId: "DOC-005",
             severity: "high",
-            title: hasSudoUsage(trimmed)
-              ? "Uso o instalación de sudo dentro de RUN"
-              : "Ejecución remota sin verificación (curl/wget | sh) en RUN",
             line: lineNumber,
             snippet: rawLine,
             owaspCicd: "CICD-SEC-3",
             cwe: "CWE-829",
-            message: hasSudoUsage(trimmed)
-              ? "Instalar o invocar `sudo` dentro de un contenedor amplía innecesariamente la superficie de escalada de privilegios."
-              : "Ejecutar scripts descargados directamente (`curl | sh` / `wget | bash`) durante el build permite inyección maliciosa en la imagen.",
-            remediation:
-              "Evita `sudo` y la ejecución directa de scripts remotos; instala paquetes versionados con checksum verificado y cambia a un usuario sin privilegios mediante `USER`.",
+            ...text,
           }),
         );
       }
@@ -184,15 +192,11 @@ export function runDockerfileRules(
           createFinding({
             ruleId: "DOC-006",
             severity: "medium",
-            title: "Permisos excesivos (chmod 777) en RUN",
             line: lineNumber,
             snippet: rawLine,
             owaspCicd: "CICD-SEC-7",
             cwe: "CWE-732",
-            message:
-              "`chmod 777` otorga lectura, escritura y ejecución a todos los usuarios del contenedor.",
-            remediation:
-              "Usa permisos mínimos específicos (`chmod 0755` para ejecutables o `0644` para archivos) y `chown` hacia el usuario no privilegiado.",
+            ...copy["DOC-006"].chmodContinuation,
           }),
         );
       }
@@ -211,7 +215,6 @@ export function runDockerfileRules(
         const { image, stageAlias } = parseFromImage(instruction.args);
         const lowerImage = image.toLowerCase();
 
-        // Reset final stage trackers on each new FROM
         lastFromLine = lineNumber;
         lastFromSnippet = rawLine;
         finalStageUser = null;
@@ -229,14 +232,11 @@ export function runDockerfileRules(
             createFinding({
               ruleId: "DOC-001",
               severity: "high",
-              title: "Imagen base FROM con :latest o sin versión/digest fijado",
               line: lineNumber,
               snippet: rawLine,
               owaspCicd: "CICD-SEC-3",
               cwe: "CWE-1104",
-              message: `La imagen base \`${image}\` usa una etiqueta flotante o carece de versión/digest, impidiendo builds reproducibles y facilitando vulnerabilidades inesperadas.`,
-              remediation:
-                "Fija una versión específica mínima y, idealmente, su digest inmutable (por ejemplo, `FROM node:22.14-alpine3.21@sha256:...`).",
+              ...copy["DOC-001"].unpinnedFrom(image),
             }),
           );
         }
@@ -279,14 +279,14 @@ export function runDockerfileRules(
               createFinding({
                 ruleId: "DOC-003",
                 severity: "critical",
-                title: `Secreto o credencial embebido en ${instruction.keyword}`,
                 line: lineNumber,
                 snippet: maskedSnippet,
                 owaspCicd: "CICD-SEC-6",
                 cwe: "CWE-798",
-                message: `La variable sensible \`${entry.key}\` declarada en \`${instruction.keyword}\` queda expuesta en las capas o historial de la imagen Docker (\`docker history\`).`,
-                remediation:
-                  "Elimina secretos de `ENV`/`ARG`; utiliza `--mount=type=secret` en BuildKit durante la construcción e inyecta credenciales solo en tiempo de ejecución.",
+                ...copy["DOC-003"].secretInEnvOrArg(
+                  instruction.keyword,
+                  entry.key,
+                ),
               }),
             );
             break;
@@ -312,15 +312,11 @@ export function runDockerfileRules(
             createFinding({
               ruleId: "DOC-004",
               severity: "high",
-              title: "Uso de ADD con URL remota sin verificación de integridad",
               line: lineNumber,
               snippet: rawLine,
               owaspCicd: "CICD-SEC-3",
               cwe: "CWE-829",
-              message:
-                "`ADD` descarga archivos remotos sin validar checksum ni firma y puede descomprimir archivos automáticamente sobre la imagen.",
-              remediation:
-                "Usa `COPY` para archivos locales o descarga sobre HTTPS verificando el hash SHA-256 explícitamente en un paso `RUN`.",
+              ...copy["DOC-004"].remoteAdd,
             }),
           );
         }
@@ -332,22 +328,18 @@ export function runDockerfileRules(
           hasRemotePipeExecution(instruction.args) ||
           hasSudoUsage(instruction.args)
         ) {
+          const text = hasSudoUsage(instruction.args)
+            ? copy["DOC-005"].sudoInstruction
+            : copy["DOC-005"].pipeInstruction;
           findings.push(
             createFinding({
               ruleId: "DOC-005",
               severity: "high",
-              title: hasSudoUsage(instruction.args)
-                ? "Uso o instalación de sudo dentro de RUN"
-                : "Ejecución remota sin verificación (curl/wget | sh) en RUN",
               line: lineNumber,
               snippet: rawLine,
               owaspCicd: "CICD-SEC-3",
               cwe: "CWE-829",
-              message: hasSudoUsage(instruction.args)
-                ? "Instalar o invocar `sudo` dentro de un contenedor incrementa el riesgo de escalada de privilegios."
-                : "Ejecutar scripts remotos directamente (`curl | sh` / `wget | bash`) compromete la cadena de suministro de la imagen.",
-              remediation:
-                "Elimina `sudo` y los pipes remotos; instala dependencias fijadas con verificación de integridad.",
+              ...text,
             }),
           );
         }
@@ -357,15 +349,11 @@ export function runDockerfileRules(
             createFinding({
               ruleId: "DOC-006",
               severity: "medium",
-              title: "Permisos excesivos (chmod 777) en RUN",
               line: lineNumber,
               snippet: rawLine,
               owaspCicd: "CICD-SEC-7",
               cwe: "CWE-732",
-              message:
-                "`chmod 777` concede escritura y ejecución global a cualquier proceso o usuario dentro del contenedor.",
-              remediation:
-                "Aplica permisos restrictivos (`0755`/`0644`) y propiedad específica para el usuario de ejecución.",
+              ...copy["DOC-006"].chmodInstruction,
             }),
           );
         }
@@ -375,7 +363,9 @@ export function runDockerfileRules(
       }
 
       case "EXPOSE": {
-        const ports = instruction.args.split(/\s+/).filter((p) => p.length > 0);
+        const ports = instruction.args
+          .split(/\s+/)
+          .filter((p) => p.length > 0);
         const sensitivePort = ports.find((port) => {
           const basePort = port.split("/", 1)[0] ?? "";
           return basePort === "22" || basePort === "23";
@@ -385,14 +375,11 @@ export function runDockerfileRules(
             createFinding({
               ruleId: "DOC-006",
               severity: "medium",
-              title: `Exposición de puerto administrativo sensible (EXPOSE ${sensitivePort})`,
               line: lineNumber,
               snippet: rawLine,
               owaspCicd: "CICD-SEC-7",
               cwe: "CWE-732",
-              message: `Exponer el puerto \`${sensitivePort}\` (SSH/Telnet) en un contenedor contradice la inmutabilidad y amplía la superficie de ataque.`,
-              remediation:
-                "Elimina `EXPOSE 22` y el demonio SSH del contenedor; utiliza `docker exec` o mecanismos controlados del orquestador para depuración.",
+              ...copy["DOC-006"].sensitivePort(sensitivePort),
             }),
           );
         }
@@ -419,21 +406,16 @@ export function runDockerfileRules(
     }
   }
 
-  // DOC-002: Final stage running as root
   if (finalStageUser === null) {
     findings.push(
       createFinding({
         ruleId: "DOC-002",
         severity: "high",
-        title: "Contenedor ejecutándose como root (sin instrucción USER no privilegiada)",
         line: lastFromLine,
         snippet: lastFromSnippet,
         owaspCicd: "CICD-SEC-7",
         cwe: "CWE-250",
-        message:
-          "La etapa final del Dockerfile no declara un usuario `USER` sin privilegios, por lo que el proceso correrá como `root` (UID 0).",
-        remediation:
-          "Crea un usuario de sistema sin privilegios o usa uno existente (por ejemplo, `USER node` o `USER 10001:10001`) antes de `CMD`/`ENTRYPOINT`.",
+        ...copy["DOC-002"].missingUser,
       }),
     );
   } else {
@@ -444,27 +426,21 @@ export function runDockerfileRules(
         createFinding({
           ruleId: "DOC-002",
           severity: "high",
-          title: "Instrucción USER explícita como root (UID 0)",
           line: finalStageUser.line,
           snippet: finalStageUser.snippet,
           owaspCicd: "CICD-SEC-7",
           cwe: "CWE-250",
-          message:
-            "El Dockerfile configura explícitamente `USER root` / `USER 0` en la etapa final, elevando el impacto de cualquier vulnerabilidad en el contenedor.",
-          remediation:
-            "Cambia a un usuario sin privilegios (`USER nonroot` o `USER 10001:10001`) en la etapa final.",
+          ...copy["DOC-002"].explicitRootUser,
         }),
       );
     }
   }
 
-  // DOC-007: Missing HEALTHCHECK
   if (!finalStageHasHealthcheck) {
     findings.push(
       createFinding({
         ruleId: "DOC-007",
         severity: "low",
-        title: "Ausencia de instrucción HEALTHCHECK en la etapa final",
         line: finalStageCmdOrEntrypointLine ?? lastFromLine,
         snippet:
           finalStageCmdOrEntrypointSnippet.length > 0
@@ -472,10 +448,7 @@ export function runDockerfileRules(
             : lastFromSnippet,
         owaspCicd: "CICD-SEC-7",
         cwe: "CWE-693",
-        message:
-          "Sin `HEALTHCHECK`, el runtime de contenedores no puede detectar de forma nativa si el servicio está degradado o bloqueado.",
-        remediation:
-          "Añade una instrucción `HEALTHCHECK --interval=30s --timeout=3s CMD ...` verificando un endpoint local de salud.",
+        ...copy["DOC-007"].missingHealthcheck,
       }),
     );
   }

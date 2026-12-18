@@ -1,8 +1,10 @@
+import { getMessages, type UiMessages } from "../i18n";
 import {
   SECURITY_GATE_KEYS,
   type BuilderConfig,
   type BuilderPlatform,
   type BuilderStack,
+  type Locale,
   type SecurityGateKey,
   type SecurityGates,
 } from "../shared/pipelineTypes";
@@ -89,7 +91,10 @@ const GHA_ACTIONS: Readonly<Record<string, ActionRef>> = {
   },
 };
 
-function formatActionRef(key: keyof typeof GHA_ACTIONS, pinActions: boolean): string {
+function formatActionRef(
+  key: keyof typeof GHA_ACTIONS,
+  pinActions: boolean,
+): string {
   const action = GHA_ACTIONS[key];
   if (action === undefined) {
     return "";
@@ -113,17 +118,21 @@ function getStackDisplayName(stack: BuilderStack): string {
   }
 }
 
-function buildGhaStackSteps(stack: BuilderStack, pinActions: boolean): string[] {
+function buildGhaStackSteps(
+  stack: BuilderStack,
+  pinActions: boolean,
+  yc: UiMessages["builder"]["yamlComments"],
+): string[] {
   switch (stack) {
     case "node":
       return [
-        "      - name: Configurar Node.js 22",
+        `      - name: ${yc.setupNodeStep}`,
         `        uses: ${formatActionRef("setupNode", pinActions)}`,
         "        with:",
         "          node-version: 22",
         "          cache: npm",
         "",
-        "      - name: Instalar dependencias bloqueadas y verificar",
+        `      - name: ${yc.verifyNodeStep}`,
         "        run: |",
         "          npm ci",
         "          npm run typecheck",
@@ -133,25 +142,25 @@ function buildGhaStackSteps(stack: BuilderStack, pinActions: boolean): string[] 
       ];
     case "python":
       return [
-        "      - name: Configurar Python 3.12",
+        `      - name: ${yc.setupPythonStep}`,
         `        uses: ${formatActionRef("setupPython", pinActions)}`,
         "        with:",
         "          python-version: '3.12'",
         "          cache: pip",
         "",
-        "      - name: Instalar dependencias y ejecutar pruebas",
+        `      - name: ${yc.verifyPythonStep}`,
         "        run: |",
         "          python -m pip install --require-hashes -r requirements.lock || python -m pip install -r requirements.txt",
         "          pytest -q",
       ];
     case "dotnet":
       return [
-        "      - name: Configurar .NET 8 SDK",
+        `      - name: ${yc.setupDotnetStep}`,
         `        uses: ${formatActionRef("setupDotnet", pinActions)}`,
         "        with:",
         "          dotnet-version: '8.0.x'",
         "",
-        "      - name: Restaurar (locked-mode), compilar y probar",
+        `      - name: ${yc.verifyDotnetStep}`,
         "        run: |",
         "          dotnet restore --locked-mode",
         "          dotnet build --configuration Release --no-restore",
@@ -159,15 +168,15 @@ function buildGhaStackSteps(stack: BuilderStack, pinActions: boolean): string[] 
       ];
     case "docker-terraform":
       return [
-        "      - name: Configurar Docker Buildx",
+        `      - name: ${yc.setupBuildxStep}`,
         `        uses: ${formatActionRef("setupBuildx", pinActions)}`,
         "",
-        "      - name: Configurar Terraform",
+        `      - name: ${yc.setupTerraformStep}`,
         `        uses: ${formatActionRef("setupTerraform", pinActions)}`,
         "        with:",
         "          terraform_version: '1.10.5'",
         "",
-        "      - name: Validar Terraform y construir imagen (sin push)",
+        `      - name: ${yc.verifyDockerTfStep}`,
         "        run: |",
         "          terraform fmt -check -recursive",
         "          terraform init -backend=false",
@@ -177,8 +186,10 @@ function buildGhaStackSteps(stack: BuilderStack, pinActions: boolean): string[] 
   }
 }
 
-function buildGitHubActionsYaml(config: BuilderConfig): string {
+function buildGitHubActionsYaml(config: BuilderConfig, locale: Locale): string {
   const { stack, gates } = config;
+  const yc = getMessages(locale).builder.yamlComments;
+  const stackName = getStackDisplayName(stack);
   const runner = gates.pinActions ? "ubuntu-24.04" : "ubuntu-latest";
   const hasSecurityJob =
     gates.gitleaks ||
@@ -188,8 +199,8 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
     gates.sbom;
 
   const lines: string[] = [
-    `# Generado por ci-lens — Pipeline Shift-Left para ${getStackDisplayName(stack)}`,
-    `name: CI Seguridad — ${getStackDisplayName(stack)}`,
+    yc.generatedByGha(stackName),
+    yc.workflowNameGha(stackName),
     "",
     "on:",
     "  push:",
@@ -201,14 +212,14 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
 
   if (gates.leastPrivilege) {
     lines.push(
-      "# Principio de mínimo privilegio por defecto",
+      yc.leastPrivilegeComment,
       "permissions:",
       "  contents: read",
       "",
     );
   } else {
     lines.push(
-      "# ADVERTENCIA: leastPrivilege desactivado — permisos excesivos abiertos",
+      yc.leastPrivilegeDisabledWarning,
       "permissions: write-all",
       "",
     );
@@ -221,16 +232,16 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
     "",
     "jobs:",
     "  build-and-test:",
-    `    name: Build y pruebas (${getStackDisplayName(stack)})`,
+    yc.buildJobName(stackName),
     `    runs-on: ${runner}`,
     "    timeout-minutes: 15",
     "    steps:",
-    "      - name: Checkout del repositorio",
+    `      - name: ${yc.checkoutStep}`,
     `        uses: ${formatActionRef("checkout", gates.pinActions)}`,
     "        with:",
     "          persist-credentials: false",
     "",
-    ...buildGhaStackSteps(stack, gates.pinActions),
+    ...buildGhaStackSteps(stack, gates.pinActions, yc),
   );
 
   if (hasSecurityJob) {
@@ -245,16 +256,13 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
     if (gates.leastPrivilege) {
       lines.push("    permissions:", "      contents: read");
       if (gates.sarifUpload) {
-        lines.push(
-          "      # Requerido únicamente para publicar SARIF en GitHub Code Scanning",
-          "      security-events: write",
-        );
+        lines.push(yc.sarifPermissionComment, "      security-events: write");
       }
     }
 
     lines.push(
       "    steps:",
-      "      - name: Checkout del repositorio",
+      `      - name: ${yc.checkoutStep}`,
       `        uses: ${formatActionRef("checkout", gates.pinActions)}`,
       "        with:",
       "          fetch-depth: 0",
@@ -264,7 +272,7 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
     if (gates.gitleaks) {
       lines.push(
         "",
-        "      - name: Detección de secretos (Gitleaks)",
+        `      - name: ${yc.gitleaksStep}`,
         `        uses: ${formatActionRef("gitleaks", gates.pinActions)}`,
       );
     }
@@ -273,7 +281,7 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
       const scanType = stack === "docker-terraform" ? "config" : "fs";
       lines.push(
         "",
-        "      - name: Escaneo SCA / IaC (Trivy)",
+        `      - name: ${yc.trivyStep}`,
         `        uses: ${formatActionRef("trivy", gates.pinActions)}`,
         "        with:",
         `          scan-type: '${scanType}'`,
@@ -282,7 +290,10 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
         "          exit-code: '1'",
       );
       if (gates.sarifUpload) {
-        lines.push("          format: 'sarif'", "          output: 'trivy-results.sarif'");
+        lines.push(
+          "          format: 'sarif'",
+          "          output: 'trivy-results.sarif'",
+        );
       }
     }
 
@@ -292,7 +303,7 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
         : "";
       lines.push(
         "",
-        "      - name: Análisis SAST determinista (Opengrep)",
+        `      - name: ${yc.opengrepStep}`,
         "        run: |",
         `          docker run --rm -v "$PWD:/src:ro" ghcr.io/opengrep/opengrep:1.0.0 opengrep scan --config auto --error${sarifArgs} /src`,
       );
@@ -306,7 +317,7 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
           : "security-results.sarif";
       lines.push(
         "",
-        "      - name: Publicar resultados SARIF en Code Scanning",
+        `      - name: ${yc.uploadSarifStep}`,
         `        uses: ${formatActionRef("uploadSarif", gates.pinActions)}`,
         "        if: always()",
         "        with:",
@@ -317,13 +328,13 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
     if (gates.sbom) {
       lines.push(
         "",
-        "      - name: Generar SBOM (CycloneDX JSON)",
+        `      - name: ${yc.generateSbomStep}`,
         `        uses: ${formatActionRef("sbom", gates.pinActions)}`,
         "        with:",
         "          format: cyclonedx-json",
         "          output-file: sbom.cdx.json",
         "",
-        "      - name: Publicar artefacto SBOM",
+        `      - name: ${yc.uploadSbomStep}`,
         `        uses: ${formatActionRef("uploadArtifact", gates.pinActions)}`,
         "        with:",
         "          name: sbom-cyclonedx",
@@ -336,12 +347,15 @@ function buildGitHubActionsYaml(config: BuilderConfig): string {
   return `${lines.join("\n")}\n`;
 }
 
-function buildAzureStackSteps(stack: BuilderStack): string[] {
+function buildAzureStackSteps(
+  stack: BuilderStack,
+  yc: UiMessages["builder"]["yamlComments"],
+): string[] {
   switch (stack) {
     case "node":
       return [
         "          - task: NodeTool@0",
-        "            displayName: Configurar Node.js 22",
+        `            displayName: ${yc.setupNodeStep}`,
         "            inputs:",
         "              versionSpec: '22.x'",
         "",
@@ -352,12 +366,12 @@ function buildAzureStackSteps(stack: BuilderStack): string[] {
         "              npm test",
         "              npm run build",
         "              npm audit --audit-level=high",
-        "            displayName: Instalar dependencias bloqueadas, probar y auditar",
+        `            displayName: ${yc.verifyNodeAzpStep}`,
       ];
     case "python":
       return [
         "          - task: UsePythonVersion@0",
-        "            displayName: Configurar Python 3.12",
+        `            displayName: ${yc.setupPythonStep}`,
         "            inputs:",
         "              versionSpec: '3.12'",
         "",
@@ -365,12 +379,12 @@ function buildAzureStackSteps(stack: BuilderStack): string[] {
         "              set -euo pipefail",
         "              python -m pip install --require-hashes -r requirements.lock || python -m pip install -r requirements.txt",
         "              pytest -q",
-        "            displayName: Instalar dependencias y ejecutar pytest",
+        `            displayName: ${yc.verifyPythonAzpStep}`,
       ];
     case "dotnet":
       return [
         "          - task: UseDotNet@2",
-        "            displayName: Configurar .NET 8 SDK",
+        `            displayName: ${yc.setupDotnetStep}`,
         "            inputs:",
         "              packageType: sdk",
         "              version: '8.0.x'",
@@ -380,7 +394,7 @@ function buildAzureStackSteps(stack: BuilderStack): string[] {
         "              dotnet restore --locked-mode",
         "              dotnet build --configuration Release --no-restore",
         "              dotnet test --configuration Release --no-build --verbosity minimal",
-        "            displayName: Restaurar, compilar y probar .NET",
+        `            displayName: ${yc.verifyDotnetAzpStep}`,
       ];
     case "docker-terraform":
       return [
@@ -390,19 +404,24 @@ function buildAzureStackSteps(stack: BuilderStack): string[] {
         "              terraform init -backend=false",
         "              terraform validate",
         "              docker build --pull --no-cache -t app-ci:local .",
-        "            displayName: Validar Terraform y compilar imagen Docker",
+        `            displayName: ${yc.verifyDockerTfAzpStep}`,
       ];
   }
 }
 
-function buildAzurePipelinesYaml(config: BuilderConfig): string {
+function buildAzurePipelinesYaml(
+  config: BuilderConfig,
+  locale: Locale,
+): string {
   const { stack, gates } = config;
+  const yc = getMessages(locale).builder.yamlComments;
+  const stackName = getStackDisplayName(stack);
   const vmImage = gates.pinActions ? "ubuntu-24.04" : "ubuntu-latest";
   const templateRef = gates.pinActions ? "refs/tags/v1.4.0" : "refs/heads/main";
   const persistCreds = gates.leastPrivilege ? "false" : "true";
 
   const lines: string[] = [
-    `# Generado por ci-lens — Azure Pipeline Shift-Left para ${getStackDisplayName(stack)}`,
+    yc.generatedByAzp(stackName),
     "trigger:",
     "  branches:",
     "    include:",
@@ -425,10 +444,10 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
     "",
     "stages:",
     "  - stage: BuildAndSecurity",
-    `    displayName: 'Build y Seguridad (${getStackDisplayName(stack)})'`,
+    yc.stageDisplayAzp(stackName),
     "    jobs:",
     "      - job: ShiftLeftCI",
-    "        displayName: 'Compilación y controles Shift-Left'",
+    yc.jobDisplayAzp,
   ];
 
   if (gates.pinActions) {
@@ -442,7 +461,7 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
     "            clean: true",
     "            fetchDepth: 0",
     "",
-    ...buildAzureStackSteps(stack),
+    ...buildAzureStackSteps(stack, yc),
   );
 
   if (gates.gitleaks) {
@@ -451,13 +470,12 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
       "          - bash: |",
       "              set -euo pipefail",
       '              docker run --rm -v "$(Build.SourcesDirectory):/repo:ro" zricethezav/gitleaks:v8.21.2 detect --source /repo --no-banner',
-      "            displayName: Detección de secretos (Gitleaks)",
+      `            displayName: ${yc.gitleaksStep}`,
     );
   }
 
   if (gates.trivy) {
-    const trivyCmd =
-      stack === "docker-terraform" ? "config" : "fs";
+    const trivyCmd = stack === "docker-terraform" ? "config" : "fs";
     const sarifFlag = gates.sarifUpload
       ? " --format sarif --output /out/trivy-results.sarif"
       : "";
@@ -467,7 +485,7 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
       "              set -euo pipefail",
       '              mkdir -p "$(Build.ArtifactStagingDirectory)/sarif"',
       `              docker run --rm -v "$(Build.SourcesDirectory):/workspace:ro" -v "$(Build.ArtifactStagingDirectory)/sarif:/out" aquasec/trivy:0.58.1 ${trivyCmd} --severity HIGH,CRITICAL --exit-code 1${sarifFlag} /workspace`,
-      "            displayName: Escaneo SCA / IaC (Trivy)",
+      `            displayName: ${yc.trivyStep}`,
     );
   }
 
@@ -481,7 +499,7 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
       "              set -euo pipefail",
       '              mkdir -p "$(Build.ArtifactStagingDirectory)/sarif"',
       `              docker run --rm -v "$(Build.SourcesDirectory):/src:ro" -v "$(Build.ArtifactStagingDirectory)/sarif:/out" ghcr.io/opengrep/opengrep:1.0.0 opengrep scan --config auto --error${sarifFlag} /src`,
-      "            displayName: Análisis SAST determinista (Opengrep)",
+      `            displayName: ${yc.opengrepStep}`,
     );
   }
 
@@ -489,7 +507,7 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
     lines.push(
       "",
       "          - task: PublishBuildArtifacts@1",
-      "            displayName: Publicar artefactos SARIF (CodeAnalysisLogs)",
+      `            displayName: ${yc.uploadSarifAzpStep}`,
       "            condition: always()",
       "            inputs:",
       "              PathtoPublish: '$(Build.ArtifactStagingDirectory)/sarif'",
@@ -504,10 +522,10 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
       "              set -euo pipefail",
       '              mkdir -p "$(Build.ArtifactStagingDirectory)/sbom"',
       '              docker run --rm -v "$(Build.SourcesDirectory):/src:ro" -v "$(Build.ArtifactStagingDirectory)/sbom:/out" anchore/syft:v1.18.1 dir:/src -o cyclonedx-json=/out/sbom.cdx.json',
-      "            displayName: Generar SBOM CycloneDX (Syft)",
+      `            displayName: ${yc.generateSbomSyftStep}`,
       "",
       "          - task: PublishBuildArtifacts@1",
-      "            displayName: Publicar artefacto SBOM",
+      `            displayName: ${yc.uploadSbomStep}`,
       "            inputs:",
       "              PathtoPublish: '$(Build.ArtifactStagingDirectory)/sbom'",
       "              ArtifactName: 'sbom-cyclonedx'",
@@ -517,12 +535,15 @@ function buildAzurePipelinesYaml(config: BuilderConfig): string {
   return `${lines.join("\n")}\n`;
 }
 
-export function generatePipeline(config: BuilderConfig): GeneratedPipeline {
+export function generatePipeline(
+  config: BuilderConfig,
+  locale: Locale = "es",
+): GeneratedPipeline {
   const activeGates = SECURITY_GATE_KEYS.filter((key) => config.gates[key]);
   const yaml =
     config.target === "github-actions"
-      ? buildGitHubActionsYaml(config)
-      : buildAzurePipelinesYaml(config);
+      ? buildGitHubActionsYaml(config, locale)
+      : buildAzurePipelinesYaml(config, locale);
 
   const filename =
     config.target === "github-actions"

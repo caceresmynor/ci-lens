@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { getMessages } from "../i18n";
 import {
   PIPELINE_TARGETS,
+  type Locale,
   type PipelineTarget,
 } from "../shared/pipelineTypes";
 
@@ -348,14 +350,17 @@ export function detectPipelineTarget(
   };
 }
 
-export function guardPipelineInput(input: unknown): InputGuardResult {
+export function guardPipelineInput(
+  input: unknown,
+  locale: Locale = "es",
+): InputGuardResult {
+  const copy = getMessages(locale).inputGuard;
   const parsed = pipelineInputSchema.safeParse(input);
   if (!parsed.success) {
     return {
       ok: false,
       code: "INVALID_INPUT",
-      message:
-        "Entrada inválida: se esperaba texto de pipeline y un objetivo opcional válido.",
+      message: copy.invalidInput,
       byteSize: 0,
       lineCount: 0,
     };
@@ -368,7 +373,7 @@ export function guardPipelineInput(input: unknown): InputGuardResult {
     return {
       ok: false,
       code: "PAYLOAD_TOO_LARGE",
-      message: `El archivo excede el límite máximo permitido de ${MAX_PAYLOAD_BYTES} bytes (64 KB).`,
+      message: copy.payloadTooLarge(MAX_PAYLOAD_BYTES),
       byteSize: rawByteSize,
       lineCount: 0,
     };
@@ -378,8 +383,7 @@ export function guardPipelineInput(input: unknown): InputGuardResult {
     return {
       ok: false,
       code: "BINARY_OR_CONTROL_CHARS",
-      message:
-        "La entrada contiene bytes nulos o caracteres de control binarios no permitidos.",
+      message: copy.binaryOrControlChars,
       byteSize: rawByteSize,
       lineCount: 0,
     };
@@ -393,8 +397,7 @@ export function guardPipelineInput(input: unknown): InputGuardResult {
     return {
       ok: false,
       code: "EMPTY_INPUT",
-      message:
-        "El contenido está vacío. Pega un YAML de CI/CD, un Dockerfile o carga una plantilla de ejemplo.",
+      message: copy.emptyInput,
       byteSize,
       lineCount: 0,
     };
@@ -404,7 +407,7 @@ export function guardPipelineInput(input: unknown): InputGuardResult {
     return {
       ok: false,
       code: "PAYLOAD_TOO_LARGE",
-      message: `El archivo excede el límite máximo permitido de ${MAX_PAYLOAD_BYTES} bytes (64 KB).`,
+      message: copy.payloadTooLarge(MAX_PAYLOAD_BYTES),
       byteSize,
       lineCount,
     };
@@ -414,7 +417,7 @@ export function guardPipelineInput(input: unknown): InputGuardResult {
     return {
       ok: false,
       code: "TOO_MANY_LINES",
-      message: `El archivo supera el límite máximo permitido de ${MAX_PAYLOAD_LINES} líneas (${lineCount} líneas recibidas).`,
+      message: copy.tooManyLines(MAX_PAYLOAD_LINES, lineCount),
       byteSize,
       lineCount,
     };
