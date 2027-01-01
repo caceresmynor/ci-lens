@@ -226,8 +226,13 @@ export interface UiMessages {
     readonly telemetryActive: string;
     readonly telemetryInactive: string;
     readonly ecosystemLabel: string;
+    readonly ecosystemNavAriaLabel: string;
+    readonly hubLabel: string;
+    readonly hubAriaLabel: string;
+    readonly headerLensAriaLabel: string;
+    readonly certSimAriaLabel: string;
     readonly githubRepoLabel: string;
-    readonly sisterToolPrefix: string;
+    readonly githubAriaLabel: string;
   };
 }
 
@@ -551,9 +556,18 @@ export const UI_DICTIONARIES: Readonly<Record<Locale, UiMessages>> = {
       privacyTagline: "Zero PII · Zero-Code-Retention",
       telemetryActive: "Telemetría D1 activa",
       telemetryInactive: "Telemetría D1 inactiva",
-      ecosystemLabel: "Suite Shift-Left",
+      ecosystemLabel: "Suite DevSecOps · Open-Source",
+      ecosystemNavAriaLabel: "Enlaces de la suite y portafolio",
+      hubLabel: "Mynor Cáceres · Hub",
+      hubAriaLabel:
+        "Mynor Cáceres · Hub — Portafolio y Hub personal (se abre en una nueva pestaña)",
+      headerLensAriaLabel:
+        "header-lens — Auditor de cabeceras HTTP de seguridad (se abre en una nueva pestaña)",
+      certSimAriaLabel:
+        "cert-sim — Simulador interactivo de certificaciones técnicas (se abre en una nueva pestaña)",
       githubRepoLabel: "GitHub",
-      sisterToolPrefix: "Herramienta hermana:",
+      githubAriaLabel:
+        "Repositorio de ci-lens en GitHub (se abre en una nueva pestaña)",
     },
   },
   en: {
@@ -875,9 +889,18 @@ export const UI_DICTIONARIES: Readonly<Record<Locale, UiMessages>> = {
       privacyTagline: "Zero PII · Zero-Code-Retention",
       telemetryActive: "D1 Telemetry active",
       telemetryInactive: "D1 Telemetry inactive",
-      ecosystemLabel: "Shift-Left Suite",
+      ecosystemLabel: "DevSecOps · Open-Source Suite",
+      ecosystemNavAriaLabel: "Suite and portfolio links",
+      hubLabel: "Mynor Cáceres · Hub",
+      hubAriaLabel:
+        "Mynor Cáceres · Hub — Portfolio and personal Hub (opens in a new tab)",
+      headerLensAriaLabel:
+        "header-lens — HTTP security headers auditor (opens in a new tab)",
+      certSimAriaLabel:
+        "cert-sim — Interactive technical certification simulator (opens in a new tab)",
       githubRepoLabel: "GitHub",
-      sisterToolPrefix: "Sister tool:",
+      githubAriaLabel:
+        "ci-lens repository on GitHub (opens in a new tab)",
     },
   },
 };

@@ -1,3 +1,4 @@
+import { SUITE_LINKS } from "../config/suiteLinks";
 import { getSuggestedPatch } from "../engine/patches";
 import { getMessages } from "../i18n";
 import {
@@ -176,7 +177,7 @@ export function buildSarifReport(
           driver: {
             name: SERVICE_NAME,
             version: report.engineVersion,
-            informationUri: "https://github.com/caceresmynor/ci-lens",
+            informationUri: SUITE_LINKS.githubRepo,
             rules,
           },
         },

@@ -77,7 +77,7 @@ Este archivo define las reglas obligatorias de arquitectura, seguridad *Shift-Le
   - Texto: `--text-primary: #f1f5f9`, `--text-secondary: #94a3b8`, `--text-muted: #64748b`
   - Acentos semánticos: `--accent-primary: #10b981`, `--accent-hover: #059669`, `--accent-warn: #f59e0b`, `--accent-danger: #f43f5e`, `--accent-info: #38bdf8`
 - **Header estándar de la suite:** a la izquierda, ícono enmarcado + `ci-lens` + versión `v1.1.0` en monoespaciado; a la derecha, selector compacto **`ES | EN`** y el indicador de estado de `/api/health`, diseñado para no desbordarse en pantallas móviles desde `360 px`.
-- **Footer estándar de la suite:** incluye `ci-lens v1.1.0`, indicador de estado de telemetría D1 y fila discreta de ecosistema con enlaces al repositorio en GitHub (`https://github.com/caceresmynor/ci-lens`) y a la herramienta hermana `header-lens` (`https://header-lens.caceresmynor.workers.dev`) usando siempre `rel="noopener noreferrer"`.
+- **Footer estándar de la suite:** incluye `ci-lens v1.1.0`, indicador de estado de telemetría D1 y fila discreta de ecosistema centralizada en `src/config/suiteLinks.ts` con enlaces accesibles (`target="_blank" rel="noopener noreferrer"`) a **Mynor Cáceres · Hub** (`https://caceresmynor-hub.caceresmynor.workers.dev/`), `header-lens` (`https://header-lens.caceresmynor.workers.dev/`), `cert-sim` (`https://cert-sim.caceresmynor.workers.dev/`) y el repositorio en GitHub (`https://github.com/caceresmynor/ci-lens`).
 
 ## 5. Flujo Git y Puertas de Calidad
 
