@@ -19,6 +19,7 @@ import { BuilderPanel } from "./components/BuilderPanel";
 import { FindingsList } from "./components/FindingsList";
 import { ScoreCard } from "./components/ScoreCard";
 import { TelemetryCard } from "./components/TelemetryCard";
+import { SUITE_LINKS } from "./config/suiteLinks";
 import { auditPipeline, type AuditPipelineResult } from "./engine/auditor";
 import { DEFAULT_BUILDER_GATES } from "./engine/builder";
 import {
@@ -995,32 +996,56 @@ export function App() {
             </div>
           </div>
 
-          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 pt-2 text-[11px] text-[var(--text-muted)]">
+          <div className="no-print flex flex-col gap-2 border-t border-[var(--border-subtle)]/70 pt-2 text-[11px] text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between">
             <span>{ft.ecosystemLabel}</span>
-            <div className="flex flex-wrap items-center gap-3">
+            <nav
+              aria-label={ft.ecosystemNavAriaLabel}
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5"
+            >
               <a
-                href="https://github.com/caceresmynor/ci-lens"
+                href={SUITE_LINKS.hub}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[var(--text-secondary)] transition-colors hover:text-emerald-300"
+                aria-label={ft.hubAriaLabel}
+                className="inline-flex items-center gap-1 rounded-sm text-[var(--text-secondary)] transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+              >
+                <span>{ft.hubLabel}</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href={SUITE_LINKS.headerLens}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={ft.headerLensAriaLabel}
+                className="inline-flex items-center gap-1 rounded-sm text-[var(--text-secondary)] transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+              >
+                <span>header-lens</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href={SUITE_LINKS.certSim}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={ft.certSimAriaLabel}
+                className="inline-flex items-center gap-1 rounded-sm text-[var(--text-secondary)] transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+              >
+                <span>cert-sim</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href={SUITE_LINKS.githubRepo}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={ft.githubAriaLabel}
+                className="inline-flex items-center gap-1 rounded-sm text-[var(--text-secondary)] transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
               >
                 <span>{ft.githubRepoLabel}</span>
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1.5">
-                <span>{ft.sisterToolPrefix}</span>
-                <a
-                  href="https://header-lens.caceresmynor.workers.dev"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[var(--text-secondary)] transition-colors hover:text-emerald-300"
-                >
-                  <span>header-lens</span>
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
-              </span>
-            </div>
+            </nav>
           </div>
         </div>
       </footer>

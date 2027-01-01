@@ -54,7 +54,20 @@ flowchart TD
 ## Soporte Bilingüe (`ES / EN`) e Identidad Visual (`v1.1.0`)
 
 - **Bilingüe de punta a punta (`src/i18n/`):** Selector instantáneo **`ES | EN`** en la cabecera con detección automática (`localStorage.getItem('ci-lens-lang')` con respaldo en `navigator.language`: `es*` → `es`, resto → `en`) y sincronización de `<html lang>` y `<title>`. Traduce en tiempo real toda la interfaz, los títulos/mensajes/remediaciones de las **22 reglas**, los **22 parches `diff`** (conservando intactos `ruleId`, `CICD-SEC-*` y `CWE-*`), los comentarios descriptivos del YAML generado en el **Constructor** y los reportes exportados (**SARIF 2.1.0**, **Markdown**, **CSV** y **PDF**).
-- **Identidad visual formalizada (*Suite Contract*):** Diseño *dark-first* (sin interruptor de tema claro/oscuro, manteniendo `@media print` claro para PDF) gobernado por tokens CSS compartidos en `:root` (`--bg-canvas: #090d0f`, `--bg-surface: #0f1519`, `--bg-elevated: #0b1013`, `--border-subtle: #1e2930`, `--border-hover: #2d3d47`, `--text-primary: #f1f5f9`, `--text-secondary: #94a3b8`, `--text-muted: #64748b`, `--accent-primary: #10b981`, `--accent-hover: #059669`, `--accent-warn: #f59e0b`, `--accent-danger: #f43f5e`, `--accent-info: #38bdf8`), cabecera responsiva desde `360 px` y pie de ecosistema conectado con [`header-lens`](https://header-lens.caceresmynor.workers.dev).
+- **Identidad visual formalizada (*Suite Contract*):** Diseño *dark-first* (sin interruptor de tema claro/oscuro, manteniendo `@media print` claro para PDF) gobernado por tokens CSS compartidos en `:root` (`--bg-canvas: #090d0f`, `--bg-surface: #0f1519`, `--bg-elevated: #0b1013`, `--border-subtle: #1e2930`, `--border-hover: #2d3d47`, `--text-primary: #f1f5f9`, `--text-secondary: #94a3b8`, `--text-muted: #64748b`, `--accent-primary: #10b981`, `--accent-hover: #059669`, `--accent-warn: #f59e0b`, `--accent-danger: #f43f5e`, `--accent-info: #38bdf8`), cabecera responsiva desde `360 px` y pie de ecosistema centralizado en `src/config/suiteLinks.ts`.
+
+---
+
+## Suite DevSecOps / Open-Source
+
+`ci-lens` forma parte de una suite de herramientas *Shift-Left* y aprendizaje técnico con arquitectura *zero-backend* / *Zero-PII* desplegada en Cloudflare Workers:
+
+| Proyecto | Rol en la suite | Enlace |
+| --- | --- | --- |
+| **`caceresmynor-hub`** | Hub personal y portafolio de ingeniería & ciberseguridad (**Mynor Cáceres · Hub**) | https://caceresmynor-hub.caceresmynor.workers.dev/ |
+| **`ci-lens`** | Estudio *Shift-Left* (Constructor + Auditor estático) para GitHub Actions, Azure Pipelines y Dockerfiles | Repositorio actual |
+| **`header-lens`** | Auditor interactivo de cabeceras HTTP defensivas (`CSP`, `HSTS`, `Permissions-Policy`, etc.) | https://header-lens.caceresmynor.workers.dev/ |
+| **`cert-sim`** | Simulador interactivo de certificaciones técnicas y práctica enfocada | https://cert-sim.caceresmynor.workers.dev/ |
 
 ---
 
@@ -224,6 +237,9 @@ ci-lens/
 │   ├── _headers                        # Cabeceras defensivas estrictas para Static Assets
 │   └── favicon.svg
 ├── src/
+│   ├── config/
+│   │   ├── suiteLinks.ts               # URLs centralizadas (caceresmynor-hub, header-lens, cert-sim, GitHub)
+│   │   └── suiteLinks.test.ts
 │   ├── shared/
 │   │   └── pipelineTypes.ts            # Contratos tipados (targets, stacks, gates, 22 reglas, Locale, telemetría)
 │   ├── i18n/
